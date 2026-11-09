@@ -109,6 +109,7 @@ function HomeLab(props: HomeArgs) {
     project: {
       list: visible,
       forServer: visible,
+      missingForServer: () => [],
       selected,
       newSession: () => selected() ?? visible()[0],
       select: (_, next) => setDirectory(directory() === next ? undefined : next),

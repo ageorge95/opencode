@@ -15,6 +15,8 @@ export type HomeServerSnapshot = {
   /** The server's project list loaded, and the directories an older build listed for it are migrated. */
   readonly projectsReady: boolean
   readonly usedProjects: readonly HomeProjectItem[]
+  /** Projects whose folders are gone, which the server archived. Selectable for their sessions, with no worktrees. */
+  readonly missingProjects: readonly HomeProjectItem[]
 }
 
 export type HomeEnvSnapshot = {
@@ -52,7 +54,7 @@ type HomeSelectionBase = {
  * - `hydrating`: the layout or a server source has not loaded. Home shows the stored server when it is listed and the
  *   first server otherwise, and writes nothing. A selection the user makes meanwhile is `override`, which wins.
  * - `verifying`: the server is listed, and the directory waits for that server's projects before it is kept or cleared.
- * - `ready`: the server and its optional used project are checked against the loaded state.
+ * - `ready`: the server and its optional listed project are checked against the loaded state.
  * - `disposed`: Home unmounted; late results are ignored.
  */
 export type HomeSelectionState =
@@ -163,7 +165,7 @@ export function transitionHomeSelection(state: HomeSelectionState, event: HomeSe
   }
 }
 
-/** What Home shows as selected: always a listed server while there is one, and a used project's own path. */
+/** What Home shows as selected: always a listed server while there is one, and a listed project's own path. */
 export function selectHomeSelection(state: HomeSelectionState): HomeProjectSelection {
   if (state.status === "disposed") return {}
 
@@ -280,7 +282,7 @@ function worktreeTarget(state: LiveState) {
   const entry = state.servers.find((server) => server.key === current.server)
 
   if (!entry?.connected || !current.directory) return
-  const project = findProject(entry, current.directory)
+  const project = findProject(entry, current.directory, { missing: false })
 
   if (!project) return
 
@@ -320,20 +322,26 @@ function sameServers(a: readonly HomeServerSnapshot[], b: readonly HomeServerSna
         item.failed === other.failed &&
         item.connected === other.connected &&
         item.projectsReady === other.projectsReady &&
-        item.usedProjects.length === other.usedProjects.length &&
-        item.usedProjects.every(
-          (project, at) =>
-            project.id === other.usedProjects[at]!.id && project.worktree === other.usedProjects[at]!.worktree,
-        )
+        sameProjects(item.usedProjects, other.usedProjects) &&
+        sameProjects(item.missingProjects, other.missingProjects)
       )
     })
   )
 }
 
-function findProject(server: HomeServerSnapshot, directory: string) {
-  const key = pathKey(directory)
+function sameProjects(a: readonly HomeProjectItem[], b: readonly HomeProjectItem[]) {
+  return (
+    a.length === b.length && a.every((project, at) => project.id === b[at]!.id && project.worktree === b[at]!.worktree)
+  )
+}
 
-  return server.usedProjects.find((project) => pathKey(project.worktree) === key)
+// The projects Home lists for a server: the used ones, then the missing ones, whose folders are gone and so have no
+// worktrees to list.
+function findProject(server: HomeServerSnapshot, directory: string, options = { missing: true }) {
+  const key = pathKey(directory)
+  const match = (project: HomeProjectItem) => pathKey(project.worktree) === key
+
+  return server.usedProjects.find(match) ?? (options.missing ? server.missingProjects.find(match) : undefined)
 }
 
 // A new object every time: `layout.home.setSelection` reconciles it into the layout store.

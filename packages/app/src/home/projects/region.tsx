@@ -25,6 +25,7 @@ export function HomeProjects(props: {
       serverHealth={props.projects.server.health}
       serverLabel={props.projects.server.label}
       projectsForServer={props.projects.server.projects}
+      missingProjectsForServer={props.projects.server.missingProjects}
       collapsed={props.projects.server.collapsed}
       canRevealProject={props.projects.project.canReveal}
       hasUnread={props.projects.project.hasUnread}

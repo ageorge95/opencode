@@ -36,8 +36,15 @@ export function createHomeController() {
           key,
           failed: isServerFailed(global.servers.health[key]),
           connected: ctx?.sdk.connection.status() === "connected",
-          projectsReady: !!ctx?.sync.project.ready() && servers.projects.forServer(key).legacy() === undefined,
+          projectsReady:
+            !!ctx?.sync.project.ready() &&
+            !!ctx.sync.project.archived.ready() &&
+            servers.projects.forServer(key).legacy() === undefined,
           usedProjects: (ctx?.projects.used() ?? []).map((project) => ({ id: project.id, worktree: project.worktree })),
+          missingProjects: (ctx?.projects.missing() ?? []).map((project) => ({
+            id: project.id,
+            worktree: project.worktree,
+          })),
         }
       }),
     }),
@@ -114,14 +121,27 @@ export function createHomeController() {
   const focusedSync = () => focusedServerCtx()?.sync
   // Home lists the server's projects this client has used.
   const projects = createMemo(() => focusedServerCtx()?.projects.used() ?? [])
+  // Projects whose folders are gone, which the server archived, stay listed and selectable for their sessions.
+  const missingProjects = createMemo(() => focusedServerCtx()?.projects.missing() ?? [])
+
+  const selectedMissing = createMemo(() => {
+    const directory = selection().directory
+
+    return directory ? missingProjects().find((project) => pathKey(project.worktree) === pathKey(directory)) : undefined
+  })
 
   const selectedProject = createMemo(() => {
     const directory = selection().directory
 
-    return directory ? projects().find((project) => pathKey(project.worktree) === pathKey(directory)) : undefined
+    if (!directory) return
+
+    return projects().find((project) => pathKey(project.worktree) === pathKey(directory)) ?? selectedMissing()
   })
 
-  const newSessionProject = createMemo(() => selectedProject() ?? focusedServerCtx()?.projects.last() ?? projects()[0])
+  // A project whose folder is gone cannot start a session.
+  const newSessionProject = createMemo(() =>
+    selectedMissing() ? undefined : (selectedProject() ?? focusedServerCtx()?.projects.last() ?? projects()[0]),
+  )
 
   return {
     selection: {
@@ -142,6 +162,8 @@ export function createHomeController() {
       selected: selectedProject,
       newSession: newSessionProject,
       forServer: (conn: ServerConnection.Any) => global.serverCtx(ServerConnection.key(conn))?.projects.used() ?? [],
+      missingForServer: (conn: ServerConnection.Any) =>
+        global.serverCtx(ServerConnection.key(conn))?.projects.missing() ?? [],
       select: (conn: ServerConnection.Any, directory: string) =>
         send({ type: "project.toggled", server: ServerConnection.key(conn), directory }),
       add: (conn: ServerConnection.Any, directories: string[]) =>

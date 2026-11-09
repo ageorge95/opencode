@@ -57,6 +57,7 @@ export type HomeProjectsViewProps = {
   serverHealth: (server: ServerConnection.Any) => ServerHealth | undefined
   serverLabel: (server: ServerConnection.Any) => string
   projectsForServer: (server: ServerConnection.Any) => LocalProject[]
+  missingProjectsForServer: (server: ServerConnection.Any) => LocalProject[]
   collapsed: (server: ServerConnection.Any) => boolean
   canRevealProject: (server: ServerConnection.Any) => boolean
   hasUnread: (server: ServerConnection.Any, project: LocalProject) => boolean
@@ -96,11 +97,16 @@ export function HomeProjectsView(props: HomeProjectsViewProps) {
 
   let trigger: HTMLButtonElement | undefined
 
-  const selected = createMemo(() => props.projects.find((project) => project.worktree === props.selection.directory))
-
   const server = createMemo(() =>
     props.servers.find((server) => ServerConnection.key(server) === props.selection.server),
   )
+
+  const selected = createMemo(() => {
+    const conn = server()
+    const match = (project: LocalProject) => project.worktree === props.selection.directory
+
+    return props.projects.find(match) ?? (conn ? props.missingProjectsForServer(conn).find(match) : undefined)
+  })
 
   const scopedServer = () => (props.serverScope && props.servers.length > 1 && !selected() ? server() : undefined)
 
@@ -212,6 +218,8 @@ function HomeProjectsPanel(props: HomeProjectsViewProps) {
   let observer: MutationObserver | undefined
   let frame = 0
   const [contextMenu, setContextMenu] = createStore<{ open: string | undefined }>({ open: undefined })
+  // The servers whose Missing section is expanded; each starts collapsed.
+  const [missingExpanded, setMissingExpanded] = createStore<Record<string, boolean>>({})
 
   const updateFades = (element: HTMLDivElement) => {
     element.toggleAttribute("data-fade-top", element.scrollTop > 0)
@@ -221,6 +229,12 @@ function HomeProjectsPanel(props: HomeProjectsViewProps) {
   onCleanup(() => {
     observer?.disconnect()
     cancelAnimationFrame(frame)
+  })
+
+  const missingProps = (server: ServerConnection.Any) => ({
+    items: props.missingProjectsForServer(server),
+    expanded: !!missingExpanded[ServerConnection.key(server)],
+    onToggle: () => setMissingExpanded(ServerConnection.key(server), (expanded) => !expanded),
   })
 
   const contextMenuProps = {
@@ -318,6 +332,13 @@ function HomeProjectsPanel(props: HomeProjectsViewProps) {
                         </HomeProjectNavButton>
                       </Show>
                     </Show>
+                    <HomeMissingProjects
+                      {...props}
+                      {...contextMenuProps}
+                      {...missingProps(server())}
+                      class="mt-1"
+                      server={server()}
+                    />
                   </div>
                 )}
               </Show>
@@ -327,8 +348,9 @@ function HomeProjectsPanel(props: HomeProjectsViewProps) {
               <For each={props.servers}>
                 {(item) => {
                   const projects = () => props.projectsForServer(item)
+                  const missing = () => props.missingProjectsForServer(item)
                   const healthy = () => isServerHealthy(props.serverHealth(item))
-                  const hasProjects = () => projects().length > 0
+                  const hasProjects = () => projects().length > 0 || missing().length > 0
                   const collapsed = () => props.collapsed(item)
                   const authentication = () => signInRequired(item, props.serverHealth(item))
 
@@ -365,7 +387,10 @@ function HomeProjectsPanel(props: HomeProjectsViewProps) {
                       </Show>
                       <Show when={healthy() && !authentication() && !connecting(item) && hasProjects() && !collapsed()}>
                         <div class="mx-3 h-px bg-v2-border-border-base" />
-                        <HomeProjectList {...props} {...contextMenuProps} server={item} items={projects()} />
+                        <Show when={projects().length > 0}>
+                          <HomeProjectList {...props} {...contextMenuProps} server={item} items={projects()} />
+                        </Show>
+                        <HomeMissingProjects {...props} {...contextMenuProps} {...missingProps(item)} server={item} />
                       </Show>
                     </div>
                   )
@@ -437,6 +462,7 @@ function HomeServerRow(props: {
   language: HomeProjectsViewProps["language"]
   serverLabel: HomeProjectsViewProps["serverLabel"]
   projectsForServer: HomeProjectsViewProps["projectsForServer"]
+  missingProjectsForServer: HomeProjectsViewProps["missingProjectsForServer"]
   contextMenuOpen: HomeProjectsContextMenuProps["contextMenuOpen"]
   onFocusServer: HomeProjectsViewProps["onFocusServer"]
   onToggleCollapsed: HomeProjectsViewProps["onToggleCollapsed"]
@@ -455,7 +481,11 @@ function HomeServerRow(props: {
   const healthy = () => isServerHealthy(props.health)
   const authentication = () => signInRequired(props.server, props.health)
   const incompatible = () => isServerIncompatible(props.health)
-  const canToggle = () => healthy() && props.projectsForServer(props.server).length > 0
+
+  const canToggle = () =>
+    healthy() &&
+    (props.projectsForServer(props.server).length > 0 || props.missingProjectsForServer(props.server).length > 0)
+
   const contextMenuID = () => serverContextMenuID(props.server)
   onCleanup(() => {
     const id = contextMenuID()
@@ -588,7 +618,39 @@ type HomeProjectListProps = HomeProjectsViewProps &
   HomeProjectsContextMenuProps & {
     server: ServerConnection.Any
     items: LocalProject[]
+    // Missing rows, whose folders are gone, render dimmed with a Missing label and stay selectable for their sessions.
+    missing?: boolean
   }
+
+// The projects whose folders are gone, which the server archived, behind a toggle that starts collapsed.
+function HomeMissingProjects(
+  props: HomeProjectListProps & { expanded: boolean; onToggle: () => void; class?: string },
+) {
+  return (
+    <Show when={props.items.length > 0}>
+      <div data-component="home-missing-projects" class={`flex min-w-0 flex-col gap-1 ${props.class ?? ""}`}>
+        <HomeProjectNavButton
+          type="button"
+          data-action="home-missing-toggle"
+          aria-expanded={props.expanded}
+          onClick={() => props.onToggle()}
+        >
+          <Icon
+            name="chevron-down"
+            size="small"
+            class="shrink-0 text-v2-icon-icon-muted transition-transform duration-150 ease-in-out"
+            style={{ transform: `rotate(${props.expanded ? 0 : -90}deg)` }}
+          />
+          <span class={HOME_PROJECT_NAV_LABEL}>{props.language.t("home.projects.missing")}</span>
+          <span class="shrink-0 tabular-nums text-v2-text-text-faint">{props.items.length}</span>
+        </HomeProjectNavButton>
+        <Show when={props.expanded}>
+          <HomeProjectList {...props} missing />
+        </Show>
+      </div>
+    </Show>
+  )
+}
 
 function HomeProjectList(props: HomeProjectListProps) {
   const [hover, setHover] = createStore({ active: false })
@@ -666,6 +728,7 @@ function HomeProjectRow(
       server: ServerConnection.Any
       selected: boolean
       unread: boolean
+      missing?: boolean
     },
 ) {
   const serverUnreachable = () => isServerFailed(props.serverHealth(props.server))
@@ -680,12 +743,15 @@ function HomeProjectRow(
   return (
     <div
       class="group/project relative flex h-7 min-w-0 items-center rounded-[6px]"
+      classList={{ "opacity-60": props.missing }}
       data-home-row
       data-dimmed={serverUnreachable()}
+      data-missing={props.missing ? "" : undefined}
       data-selected={props.selected ? "" : undefined}
       onContextMenu={(event) => {
         event.preventDefault()
-        props.onSetContextMenuOpen(contextMenuID(), true)
+
+        if (!props.missing) props.onSetContextMenuOpen(contextMenuID(), true)
       }}
     >
       <HomeProjectNavButton
@@ -698,48 +764,61 @@ function HomeProjectRow(
         onClick={() => props.onSelectProject(props.server, props.project.worktree)}
       >
         <HomeProjectAvatar project={props.project} />
-        <span data-slot="home-row-label" class={HOME_PROJECT_NAV_LABEL}>
-          {displayName(props.project)}
+        <span data-slot="home-row-label" class="flex min-w-0 flex-1 items-center gap-1">
+          <span class="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap">{displayName(props.project)}</span>
+          <Show when={props.missing}>
+            <span
+              class={`
+                shrink-0 rounded-[3px] border border-v2-border-border-base px-1 py-0.5
+                text-[9px] leading-none text-v2-text-text-muted
+              `}
+            >
+              {props.language.t("home.project.missing")}
+            </span>
+          </Show>
         </span>
       </HomeProjectNavButton>
-      <div
-        data-slot="home-row-actions"
-        class={`
-          hover-reveal absolute bottom-0 right-1 top-0 flex items-center gap-1 rounded-r-[6px] pl-2
-          group-hover/project:opacity-100 focus-within:opacity-100 data-[menu=true]:opacity-100
-        `}
-        data-menu={props.contextMenuOpen(contextMenuID())}
-      >
-        <Menu
-          gutter={6}
-          modal={false}
-          placement="bottom-end"
-          open={props.contextMenuOpen(contextMenuID())}
-          onOpenChange={(open) => props.onSetContextMenuOpen(contextMenuID(), open)}
+      {/* A missing project's folder is gone, so none of its row actions apply. */}
+      <Show when={!props.missing}>
+        <div
+          data-slot="home-row-actions"
+          class={`
+            hover-reveal absolute bottom-0 right-1 top-0 flex items-center gap-1 rounded-r-[6px] pl-2
+            group-hover/project:opacity-100 focus-within:opacity-100 data-[menu=true]:opacity-100
+          `}
+          data-menu={props.contextMenuOpen(contextMenuID())}
         >
-          <Menu.Trigger
-            as={IconButton}
-            data-action="home-project-menu"
+          <Menu
+            gutter={6}
+            modal={false}
+            placement="bottom-end"
+            open={props.contextMenuOpen(contextMenuID())}
+            onOpenChange={(open) => props.onSetContextMenuOpen(contextMenuID(), open)}
+          >
+            <Menu.Trigger
+              as={IconButton}
+              data-action="home-project-menu"
+              variant="ghost-muted"
+              size="small"
+              icon={<Icon name="outline-dots" />}
+              aria-label={props.language.t("common.moreOptions")}
+            />
+            <Menu.Portal>
+              <Menu.Content>
+                <ProjectMenuItems {...props} />
+              </Menu.Content>
+            </Menu.Portal>
+          </Menu>
+          <IconButton
+            data-action="home-project-new-session"
             variant="ghost-muted"
             size="small"
-            icon={<Icon name="outline-dots" />}
-            aria-label={props.language.t("common.moreOptions")}
+            icon={<Icon name="edit" />}
+            aria-label={props.language.t("command.session.new")}
+            onClick={() => props.onOpenProjectNewSession(props.server, props.project.worktree)}
           />
-          <Menu.Portal>
-            <Menu.Content>
-              <ProjectMenuItems {...props} />
-            </Menu.Content>
-          </Menu.Portal>
-        </Menu>
-        <IconButton
-          data-action="home-project-new-session"
-          variant="ghost-muted"
-          size="small"
-          icon={<Icon name="edit" />}
-          aria-label={props.language.t("command.session.new")}
-          onClick={() => props.onOpenProjectNewSession(props.server, props.project.worktree)}
-        />
-      </div>
+        </div>
+      </Show>
     </div>
   )
 }
