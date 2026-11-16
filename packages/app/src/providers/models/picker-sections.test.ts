@@ -39,14 +39,12 @@ const sections = (
   input: {
     groups?: typeof groups
     favorites?: (typeof pickle)[]
-    recent?: (typeof pickle)[]
     searching?: boolean
   } = {},
 ) =>
   pickerSections({
     groups: input.groups ?? groups,
     favorites: input.favorites ?? [],
-    recent: input.recent ?? [],
     searching: input.searching ?? false,
   })
 
@@ -86,7 +84,7 @@ test("the free group keeps OpenCode's key only when OpenCode has no paid models 
   })
 })
 
-test("omits hidden models from Favorites and Recent when they are absent from visible groups", () => {
+test("omits hidden models from Favorites when they are absent from visible groups", () => {
   const visibleGroups = [
     { category: "opencode-go", items: [kimi] },
     { category: "anthropic", items: [sonnet] },
@@ -95,18 +93,16 @@ test("omits hidden models from Favorites and Recent when they are absent from vi
   const partial = sections({
     groups: visibleGroups,
     favorites: [opus, sonnet],
-    recent: [pickle, kimi],
   })
 
   expect(partial.map((section) => [section.key, section.items.map((item) => item.id)])).toEqual([
     ["favorite", ["sonnet"]],
-    ["recent", ["kimi"]],
+    ["opencode-go", ["kimi"]],
   ])
 
   const allHidden = sections({
     groups: visibleGroups,
     favorites: [opus],
-    recent: [pickle],
   })
 
   expect(allHidden.map((section) => section.key)).toEqual(["opencode-go", "anthropic"])

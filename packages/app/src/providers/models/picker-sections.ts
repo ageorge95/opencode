@@ -30,37 +30,30 @@ export function splitFreeModels<M extends Parameters<typeof isFreeModel>[0]>(gro
   }
 }
 
-/** `list`: the section is Favorites, Recent or Free instead of a provider. */
+/** `list`: the section is Favorites or Free instead of a provider. */
 export type PickerSection<M> = {
   key: string
-  list?: "favorite" | "recent" | "free"
+  list?: "favorite" | "free"
   items: readonly M[]
 }
 
 const modelKey = (model: Model) => `${model.provider.id}:${model.id}`
 
 /**
- * The model picker's sections in display order. Favorites and Recent lead until a search narrows the list, and their
- * models leave their provider. Every provider lists as its own section, and free models leave their provider for a
- * group of their own, always last.
+ * The model picker's sections in display order. Favorites lead until a search narrows the list, and their models leave
+ * their provider. Every provider lists as its own section, and free models leave their provider for a group of their
+ * own, always last.
  */
 export function pickerSections<M extends Model>(input: {
   /** Provider groups in the order the picker lists providers. */
   groups: readonly Group<M>[]
   favorites: readonly M[]
-  recent: readonly M[]
   searching: boolean
 }): PickerSection<M>[] {
   const available = input.searching ? undefined : new Set(input.groups.flatMap((group) => group.items.map(modelKey)))
 
   const favorites = available ? input.favorites.filter((item) => available.has(modelKey(item))) : []
-  const favored = new Set(favorites.map(modelKey))
-
-  const recent = available
-    ? input.recent.filter((item) => available.has(modelKey(item)) && !favored.has(modelKey(item)))
-    : []
-
-  const listed = new Set([...favored, ...recent.map(modelKey)])
+  const listed = new Set(favorites.map(modelKey))
 
   const split = splitFreeModels(
     input.groups.map((group) => ({ ...group, items: group.items.filter((item) => !listed.has(modelKey(item))) })),
@@ -68,7 +61,6 @@ export function pickerSections<M extends Model>(input: {
 
   return [
     ...(favorites.length > 0 ? [{ key: "favorite", list: "favorite" as const, items: favorites }] : []),
-    ...(recent.length > 0 ? [{ key: "recent", list: "recent" as const, items: recent }] : []),
     ...split.groups.map((group) => ({ key: group.category, items: group.items })),
     ...(split.free ? [{ key: "free", list: "free" as const, items: split.free.items }] : []),
   ]
@@ -76,7 +68,7 @@ export function pickerSections<M extends Model>(input: {
 
 /**
  * The section that carries OpenCode's account switcher and Go meter: the first provider section of OpenCode's own models
- * or Go's, so the header stays when Favorites, Recent, Free or a search empties one of them.
+ * or Go's, so the header stays when Favorites, Free or a search empties one of them.
  */
 export function accountSection<M>(sections: readonly PickerSection<M>[]) {
   return sections.find((section) => !section.list && (section.key === "opencode" || section.key === "opencode-go"))?.key

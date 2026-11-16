@@ -512,14 +512,12 @@ function createModelSelectorController(input: {
     },
     variant: (item: ModelItem) => model.variant.current({ providerID: item.provider.id, modelID: item.id }),
     favorites: () => model.favorite.list().filter((item) => visible(item) && inProvider(item)),
-    recent: () => model.recent().flatMap((item) => (item && visible(item) && inProvider(item) ? [item] : [])),
     toggleFavorite: (item: ModelItem) => model.favorite.toggle({ providerID: item.provider.id, modelID: item.id }),
   }
 }
 
 const listTitles = {
   favorite: "dialog.model.favorites",
-  recent: "dialog.model.recent",
   free: "dialog.model.group.free",
 } as const
 
@@ -622,7 +620,6 @@ export function DialogSelectModel(props: { provider?: string; model?: ModelState
     pickerSections({
       groups: controller.groups(controller.models(query.search)),
       favorites: controller.favorites(),
-      recent: controller.recent(),
       searching: query.search.trim().length > 0,
     }),
   )
@@ -1130,8 +1127,8 @@ export function DialogSelectModel(props: { provider?: string; model?: ModelState
           <span class="min-w-0 truncate">
             <SearchHighlight text={item().name} />
           </span>
-          {/* Favorites and Recent mix providers, so their rows name one. */}
-          <Show when={row.model.list === "favorite" || row.model.list === "recent"}>
+          {/* Favorites mix providers, so their rows name one. */}
+          <Show when={row.model.list === "favorite"}>
             <span class="min-w-0 shrink-[999] truncate text-v2-text-text-faint">{item().provider.name}</span>
           </Show>
           {/* The Free group's header already says so. */}
