@@ -261,7 +261,11 @@ export function ComposerEditor(props: ComposerEditorProps) {
         <ComposerEditorPopover
           id={suggestionsID}
           emptyLabel={i18n.t("ui.promptInput.noMatchingItems")}
-          label={i18n.t(state.popover.type === "context" ? "ui.promptInput.context" : "ui.promptInput.commands")}
+          label={i18n.t(
+            state.popover.type === "context" || state.popover.type === "path"
+              ? "ui.promptInput.context"
+              : "ui.promptInput.commands",
+          )}
           items={props.controller.suggestions()}
           boundary={props.suggestionBoundary}
           activeID={composerPopoverActiveID(state)}
