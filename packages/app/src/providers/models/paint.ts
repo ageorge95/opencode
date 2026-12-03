@@ -60,8 +60,13 @@ export function createModelPaint(options: {
     })
 
   // Touch drags scroll the list, so only a mouse or pen paints; a tap still toggles through the switch or row click.
+  // A row's other controls, such as its actions menu, are marked `data-model-paint-ignore` and keep their own press.
   const onPointerDown = (event: PointerEvent) => {
-    if (event.button !== 0 || event.pointerType === "touch") {
+    if (
+      event.button !== 0 ||
+      event.pointerType === "touch" ||
+      (event.target instanceof Element && event.target.closest("[data-model-paint-ignore]"))
+    ) {
       dispatch({ type: "pointer.ignored" })
 
       return

@@ -614,8 +614,46 @@ export const node = configured()
 
 function applyPatch(text: string, patch: Patch) {
   const withShell = patch.shell !== undefined ? editConfigJson(text, ["shell"], patch.shell ?? undefined) : text
-  if (patch.agents?.title?.model === undefined) return withShell
-  return applyTitleModelPatch(withShell, patch.agents.title.model)
+  const withModelNames = patch.providers ? applyModelNamePatch(withShell, patch.providers) : withShell
+  if (patch.agents?.title?.model === undefined) return withModelNames
+  return applyTitleModelPatch(withModelNames, patch.agents.title.model)
+}
+
+function applyModelNamePatch(text: string, providers: NonNullable<Patch["providers"]>) {
+  let result = text
+  for (const [providerID, provider] of Object.entries(providers)) {
+    for (const [modelID, model] of Object.entries(provider.models)) {
+      const modelPath = ["providers", providerID, "models", modelID]
+      if (model.name !== null) {
+        result = editConfigJson(result, [...modelPath, "name"], model.name)
+        continue
+      }
+      if (configValueAt(result, [...modelPath, "name"]) === undefined) continue
+      result = pruneEmptyConfigObjects(editConfigJson(result, [...modelPath, "name"], undefined), modelPath)
+    }
+  }
+  return result
+}
+
+function configValueAt(text: string, jsonPath: readonly string[]) {
+  let value: unknown = parse(text, [], { allowTrailingComma: true })
+  for (const key of jsonPath) {
+    if (!isRecord(value) || !Object.hasOwn(value, key)) return
+    value = value[key]
+  }
+  return { value }
+}
+
+// Removes the empty objects a cleared override leaves behind, deepest first, and leaves anything else in place.
+function pruneEmptyConfigObjects(text: string, jsonPath: readonly string[]) {
+  let result = text
+  for (let depth = jsonPath.length; depth > 0; depth--) {
+    const current = jsonPath.slice(0, depth)
+    const found = configValueAt(result, current)
+    if (!found || !isRecord(found.value) || Object.keys(found.value).length > 0) break
+    result = editConfigJson(result, current, undefined)
+  }
+  return result
 }
 
 function applyTitleModelPatch(text: string, model: string | null) {

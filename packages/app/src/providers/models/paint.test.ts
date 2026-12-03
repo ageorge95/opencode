@@ -58,7 +58,11 @@ function mountList(layout: "settings" | "manage", rows: readonly RowDef[]) {
       marker.dataset.modelPaintKey = modelPaintKey(key)
       marker.append(input, control)
 
-      settingsRow.append(title, marker)
+      const actions = document.createElement("button")
+      actions.setAttribute("data-slot", "row-actions")
+      actions.dataset.modelPaintIgnore = ""
+
+      settingsRow.append(title, marker, actions)
       container.append(settingsRow)
       continue
     }
@@ -179,6 +183,21 @@ describe("createModelPaint", () => {
       expect(view.calls).toHaveLength(1)
     },
   )
+
+  test("a mouse click on a row's actions control neither paints the row nor swallows the click", () => {
+    const view = mountList("settings", SAMPLE)
+    const actions = view.rowElement(SAMPLE[0]).querySelector<HTMLElement>('[data-slot="row-actions"]')!
+
+    actions.dispatchEvent(pointer("pointerdown", { pointerType: "mouse" }))
+    expect(view.paint.painting()).toBe(false)
+    window.dispatchEvent(pointer("pointerup", { pointerType: "mouse", buttons: 0 }))
+
+    const click = new MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 })
+    actions.dispatchEvent(click)
+
+    expect(click.defaultPrevented).toBe(false)
+    expect(view.calls).toEqual([])
+  })
 
   test("single mouse click on a manage-models row toggles once without double-toggling", () => {
     const view = mountList("manage", SAMPLE)

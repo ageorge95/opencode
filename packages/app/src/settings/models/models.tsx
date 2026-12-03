@@ -2,6 +2,9 @@ import { Button } from "@opencode/ui/button"
 import { useDialog } from "@opencode/ui/context/dialog"
 import { useFilteredList } from "@opencode/ui/hooks"
 import { Icon } from "@opencode/ui/icon"
+import { IconButton } from "@opencode/ui/icon-button"
+import { InlineInput } from "@opencode/ui/inline-input"
+import { Menu } from "@opencode/ui/menu"
 import { Slash } from "@opencode/ui/slash"
 import { Switch } from "@opencode/ui/switch"
 import {
@@ -12,22 +15,26 @@ import {
   createSignal,
   For,
   type JSX,
+  on,
   onCleanup,
   Show,
   untrack,
 } from "solid-js"
 
 import { Schema } from "effect"
+import { formatServerError } from "@/runtime/server/errors"
 import { Persistence } from "@/runtime/persistence/schema"
 import { useLanguage } from "@/runtime/i18n/language"
 import { isFreeModel, useModels } from "@/providers/models/models"
-import { useServer } from "@/runtime/server/current"
+import { useData, useServer } from "@/runtime/server/current"
 import { useServerSDK } from "@/runtime/server/client"
 import { popularProviders } from "@/providers/catalog/providers"
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { SettingsList } from "@/settings/list"
 import { SettingsRow } from "@/settings/row"
+import { createInlineRename } from "@/settings/rename"
 import { SettingsServerDataScope } from "@/settings/server-scope"
+import { showToast } from "@/shell/notifications/toast"
 import { ProviderModelSections } from "@/providers/models/provider-group"
 import { DialogSelectModel } from "@/providers/models/select-dialog"
 import { LocationProvider } from "@/workspaces/location"
@@ -42,6 +49,7 @@ import {
 } from "./machine"
 import { createModelPaint, modelPaintKey } from "@/providers/models/paint"
 import { createTitleModelController, createTitleModelSelection, parseTitleModelRef } from "./title-model"
+import { hasModelNameOverride } from "./override"
 
 import "@/settings/settings.css"
 
@@ -65,7 +73,22 @@ export const SettingsModels: Component<{
   const models = useModels()
   const server = useServer()
   const serverSdk = useServerSDK()
+  const data = useData()
   const titleModel = createTitleModelController()
+
+  // The name override lives in the global config documents, which the Models page does not otherwise read.
+  createEffect(
+    on(
+      () => serverSdk.connection.status(),
+      (status) => {
+        if (status !== "connected") return
+        void (async () => {
+          await data.location.syncInfo()
+          await data.location.config.sync(data.location.default())
+        })().catch(() => undefined)
+      },
+    ),
+  )
   const titleModelSelection = createTitleModelSelection(models, titleModel)
 
   const parsedTitleModel = createMemo(() => parseTitleModelRef(titleModel.current()))
@@ -140,23 +163,145 @@ export const SettingsModels: Component<{
     })
 
   function ModelRows(props: { items: ModelItem[] }) {
+    const refresh = () => {
+      const ref = data.location.default()
+      data.location.config.invalidate(ref)
+      data.location.provider.invalidate(ref)
+      data.location.model.invalidate(ref)
+
+      return Promise.all([
+        data.location.config.sync(ref),
+        data.location.provider.sync(ref),
+        data.location.model.sync(ref),
+      ]).then(() => undefined)
+    }
+
+    const fail = (title: string, cause: unknown) =>
+      showToast({
+        variant: "error",
+        title,
+        description: formatServerError(cause, language.t),
+      })
+
     return (
       <SettingsList variant="catalog">
         <For each={props.items}>
           {(item) => {
             const key = { providerID: item.provider.id, modelID: item.id }
+            let trigger: HTMLButtonElement | undefined
+            let input: HTMLInputElement | undefined
+
+            const overridden = createMemo(() =>
+              hasModelNameOverride(data.location.config.list(data.location.default()), item.provider.id, item.id),
+            )
+
+            const updateName = async (name: string | null) => {
+              await serverSdk.api.experimental.config.update({
+                providers: { [item.provider.id]: { models: { [item.id]: { name } } } },
+              })
+              void refresh().catch(() => undefined)
+            }
+
+            // Clicking away keeps the typed name, as in the account and session name fields.
+            const rename = createInlineRename({
+              blurPolicy: "submit",
+              current: () => item.name,
+              input: () => input,
+              trigger: () => trigger,
+              onSave: async (name) => {
+                try {
+                  await updateName(name)
+
+                  return true
+                } catch (cause) {
+                  fail(language.t("settings.models.renameFailed"), cause)
+
+                  return false
+                }
+              },
+              onTimeout: () =>
+                showToast({
+                  variant: "error",
+                  title: language.t("settings.models.renameFailed"),
+                  description: language.t("settings.models.renameTimedOut"),
+                }),
+            })
+
+            const resetName = async () => {
+              try {
+                await updateName(null)
+              } catch (cause) {
+                fail(language.t("settings.models.resetFailed"), cause)
+              }
+            }
 
             return (
-              <SettingsRow title={item.name} description="">
-                <div data-model-paint-key={modelPaintKey(key)}>
-                  <Switch
-                    checked={models.visible(key)}
-                    onChange={(checked) => models.setVisibility(key, checked)}
-                    hideLabel
+              <SettingsRow
+                title={
+                  <Show
+                    when={!rename.open()}
+                    fallback={
+                      <InlineInput
+                        ref={input}
+                        aria-label={language.t("settings.models.modelName")}
+                        dir="auto"
+                        value={rename.draft()}
+                        readOnly={rename.saving()}
+                        aria-busy={rename.saving() || undefined}
+                        class="w-full"
+                        style={{ "text-align": "start" }}
+                        onInput={(event) => rename.input(event.currentTarget.value)}
+                        data-owns-escape
+                        onKeyDown={rename.keyDown}
+                        onBlur={rename.blur}
+                      />
+                    }
                   >
-                    {item.name}
-                  </Switch>
-                </div>
+                    <bdi>{item.name}</bdi>
+                  </Show>
+                }
+                description=""
+              >
+                <Show when={!rename.open()}>
+                  <div class="flex items-center gap-1">
+                    <div data-model-paint-key={modelPaintKey(key)}>
+                      <Switch
+                        checked={models.visible(key)}
+                        onChange={(checked) => models.setVisibility(key, checked)}
+                        hideLabel
+                      >
+                        {item.name}
+                      </Switch>
+                    </div>
+                    <Menu
+                      gutter={4}
+                      modal={false}
+                      placement="bottom-end"
+                      open={rename.menuOpen()}
+                      onOpenChange={rename.setMenu}
+                    >
+                      <Menu.Trigger
+                        ref={(element) => (trigger = element)}
+                        as={IconButton}
+                        variant="ghost-muted"
+                        size="small"
+                        icon={<Icon name="outline-dots" />}
+                        aria-label={language.t("settings.models.modelActions")}
+                        data-model-paint-ignore
+                      />
+                      <Menu.Portal>
+                        <Menu.Content>
+                          <Menu.Item onSelect={() => rename.start(item.name)}>{language.t("common.rename")}</Menu.Item>
+                          <Show when={overridden()}>
+                            <Menu.Item onSelect={() => void resetName()}>
+                              {language.t("settings.models.resetName")}
+                            </Menu.Item>
+                          </Show>
+                        </Menu.Content>
+                      </Menu.Portal>
+                    </Menu>
+                  </div>
+                </Show>
               </SettingsRow>
             )
           }}

@@ -5424,6 +5424,9 @@ export type ConfigShellsOutput = Array<ConfigShellOption>
 export type ExperimentalConfigUpdateInput = {
   readonly shell?: string | null | undefined
   readonly agents?: { readonly title?: { readonly model?: string | null } } | undefined
+  readonly providers?:
+    | { readonly [x: string]: { readonly models: { readonly [x: string]: { readonly name: string | null } } } }
+    | undefined
 }
 
 export type ExperimentalConfigUpdateOutput = void

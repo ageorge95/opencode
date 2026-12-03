@@ -1614,6 +1614,12 @@ export const dict = {
   "settings.models.titleModel.title": "Title generation model",
   "settings.models.titleModel.description": "Model used to generate and regenerate session titles",
   "settings.models.titleModel.automatic": "Automatic",
+  "settings.models.modelActions": "Model actions",
+  "settings.models.modelName": "Model name",
+  "settings.models.resetName": "Reset name",
+  "settings.models.renameFailed": "Could not rename model",
+  "settings.models.resetFailed": "Could not reset model name",
+  "settings.models.renameTimedOut": "The rename took too long. Try again.",
 
   "settings.permissions.tool.read.title": "Read",
   "settings.permissions.tool.read.description": "Reading a file (matches the file path)",
