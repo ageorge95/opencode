@@ -127,6 +127,17 @@ export const Patch = Schema.Struct({
       model: Schema.NullOr(ConfigModel.Short).pipe(optional),
     }).pipe(optional),
   }).pipe(optional),
+  providers: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      models: Schema.Record(
+        Schema.String,
+        Schema.Struct({
+          name: Schema.NullOr(Schema.String),
+        }),
+      ),
+    }),
+  ).pipe(optional),
 }).annotate({ identifier: "Config.Patch" })
 export interface Patch extends Schema.Schema.Type<typeof Patch> {}
 

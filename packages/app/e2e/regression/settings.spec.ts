@@ -2721,6 +2721,71 @@ test("models: a Console workspace's provider picked on Providers opens its colla
   await expect(settings.getByRole("switch", { name: "Managed Gemini", exact: true })).toBeVisible()
 })
 
+test("models: a row renames through the global config and resets the override", async ({ page }) => {
+  const { settings } = await open(page, {
+    provider: {
+      all: [{ id: "anthropic", name: "Anthropic", models: { claude: { id: "claude", name: "Claude" } } }],
+      connected: ["anthropic"],
+      default: {},
+    },
+    configEntries: [
+      {
+        type: "document",
+        path: "/home/test/.config/opencode/opencode.jsonc",
+        info: { providers: { anthropic: { models: { claude: { name: "Claude" } } } } },
+      },
+      { type: "directory", path: "/home/test/.config/opencode" },
+    ],
+  })
+
+  await settings.getByRole("tab", { name: "Models", exact: true }).click()
+  const actions = settings.getByRole("button", { name: "Model actions", exact: true })
+  await expect(settings.getByRole("switch", { name: "Claude", exact: true })).toBeVisible()
+
+  await actions.click()
+  await expect(page.getByRole("menuitem")).toHaveText(["Rename", "Reset name"])
+  await page.getByRole("menuitem", { name: "Rename", exact: true }).click()
+
+  const name = page.getByRole("textbox", { name: "Model name", exact: true })
+  await expect(name).toBeFocused()
+  await expect(name).toHaveValue("Claude")
+  await name.fill("Sonnet")
+
+  const update = page.waitForRequest(
+    (request) => request.method() === "PATCH" && new URL(request.url()).pathname === "/api/experimental/config",
+  )
+
+  const reloads = ["/api/config", "/api/provider", "/api/model"].map((pathname) =>
+    page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).pathname === pathname),
+  )
+
+  await name.press("Enter")
+  expect((await update).postDataJSON()).toEqual({
+    providers: { anthropic: { models: { claude: { name: "Sonnet" } } } },
+  })
+  await Promise.all(reloads)
+  await expect(name).toHaveCount(0)
+  // The list refreshes with the new provider data, which may replace the row.
+  await expect(actions).toBeVisible()
+
+  await actions.click()
+
+  const reset = page.waitForRequest(
+    (request) => request.method() === "PATCH" && new URL(request.url()).pathname === "/api/experimental/config",
+  )
+
+  const resetReloads = ["/api/config", "/api/provider", "/api/model"].map((pathname) =>
+    page.waitForRequest((request) => request.method() === "GET" && new URL(request.url()).pathname === pathname),
+  )
+
+  await page.getByRole("menuitem", { name: "Reset name", exact: true }).click()
+  expect((await reset).postDataJSON()).toEqual({
+    providers: { anthropic: { models: { claude: { name: null } } } },
+  })
+  await Promise.all(resetReloads)
+  await expect(page.getByRole("menuitem")).toHaveCount(0)
+})
+
 test("the add server dialog keeps focus above fullscreen settings", async ({ page }) => {
   await mockRemoteServer(page, { directory: "/remote/settings-demo" })
   const { settings } = await open(page)

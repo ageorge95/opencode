@@ -246,6 +246,14 @@ const Group = HttpApiGroup.make("mock")
             title: Schema.optional(Schema.Struct({ model: Schema.optional(Schema.NullOr(Schema.String)) })),
           }),
         ),
+        providers: Schema.optional(
+          Schema.Record(
+            Schema.String,
+            Schema.Struct({
+              models: Schema.Record(Schema.String, Schema.Struct({ name: Schema.NullOr(Schema.String) })),
+            }),
+          ),
+        ),
       }),
       success: HttpApiSchema.NoContent,
     }),
