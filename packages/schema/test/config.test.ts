@@ -188,6 +188,24 @@ describe("Config.Entry", () => {
   })
 })
 
+describe("Config.Patch", () => {
+  test("carries a model name override without the fields it does not change", () => {
+    const input = { providers: { anthropic: { models: { claude: { name: "Sonnet" } } } } }
+    const decoded = Schema.decodeUnknownSync(Config.Patch)(input)
+
+    expect(Schema.encodeSync(Config.Patch)(decoded)).toEqual(input)
+    expect(Schema.encodeSync(Config.Patch)(Schema.decodeUnknownSync(Config.Patch)({ shell: null }))).toEqual({
+      shell: null,
+    })
+  })
+
+  test("requires a name for every model so a null can reset it", () => {
+    expect(() =>
+      Schema.decodeUnknownSync(Config.Patch)({ providers: { anthropic: { models: { claude: {} } } } }),
+    ).toThrow()
+  })
+})
+
 test("wildcard switches are reserved flag names", () => {
   expect(ConfigFlag.registry).not.toHaveProperty("all_flags")
   expect(ConfigFlag.registry).not.toHaveProperty(ConfigFlag.wildcard)

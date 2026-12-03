@@ -1441,6 +1441,12 @@ export const dict = {
   "settings.models.description": "Choose which models appear in model picker",
   "settings.models.enableAll": "Enable all models",
   "settings.models.disableAll": "Disable all models",
+  "settings.models.modelActions": "Model actions",
+  "settings.models.modelName": "Model name",
+  "settings.models.resetName": "Reset name",
+  "settings.models.renameFailed": "Could not rename model",
+  "settings.models.resetFailed": "Could not reset model name",
+  "settings.models.renameTimedOut": "The rename took too long. Try again.",
 
   "settings.permissions.tool.read.title": "Read",
   "settings.permissions.tool.read.description": "Reading a file (matches the file path)",

@@ -1,4 +1,8 @@
 import { useFilteredList } from "@opencode/ui/hooks"
+import { Icon } from "@opencode/ui/icon"
+import { IconButton } from "@opencode/ui/icon-button"
+import { InlineInput } from "@opencode/ui/inline-input"
+import { Menu } from "@opencode/ui/menu"
 import { Switch } from "@opencode/ui/switch"
 import {
   type Component,
@@ -7,12 +11,15 @@ import {
   createSignal,
   For,
   type JSX,
+  on,
   onCleanup,
   Show,
   untrack,
 } from "solid-js"
 
 import { Schema } from "effect"
+import { useData } from "@/runtime/server/current"
+import { formatServerError } from "@/runtime/server/errors"
 import { Persistence } from "@/runtime/persistence/schema"
 import { useLanguage } from "@/runtime/i18n/language"
 import { useModels } from "@/providers/models/models"
@@ -21,6 +28,8 @@ import { popularProviders } from "@/providers/catalog/providers"
 import { Persist, persisted } from "@/runtime/persistence/storage"
 import { SettingsList } from "@/settings/list"
 import { SettingsRow } from "@/settings/row"
+import { createInlineRename } from "@/settings/rename"
+import { showToast } from "@/shell/notifications/toast"
 import { CONSOLE_GROUP_KEY, consoleModelGroup, ProviderModelSections } from "@/providers/models/provider-group"
 import { SettingsSearchEmpty } from "@/settings/search-empty"
 import { SettingsSearchField } from "@/settings/search-field"
@@ -31,6 +40,7 @@ import {
   transitionModelsReveal,
   type ModelsRevealEvent,
 } from "./machine"
+import { hasModelNameOverride } from "./override"
 
 import "@/settings/settings.css"
 
@@ -51,6 +61,21 @@ export const SettingsModels: Component<{
   const language = useLanguage()
   const models = useModels()
   const serverSdk = useServerSDK()
+  const data = useData()
+
+  // The override lives in the global config documents, which the Models page does not otherwise read.
+  createEffect(
+    on(
+      () => serverSdk.connection.status(),
+      (status) => {
+        if (status !== "connected") return
+        void (async () => {
+          await data.location.syncInfo()
+          await data.location.config.sync(data.location.default())
+        })().catch(() => undefined)
+      },
+    ),
+  )
 
   const [store, setStore] = persisted(
     Persist.serverGlobal(serverSdk.scope, "settings-v2.models.providers"),
@@ -96,23 +121,144 @@ export const SettingsModels: Component<{
       .forEach((item) => models.setVisibility({ providerID, modelID: item.id }, visible))
 
   function ModelRows(props: { items: ModelItem[] }) {
+    const refresh = () => {
+      const ref = data.location.default()
+      data.location.config.invalidate(ref)
+      data.location.provider.invalidate(ref)
+      data.location.model.invalidate(ref)
+
+      return Promise.all([
+        data.location.config.sync(ref),
+        data.location.provider.sync(ref),
+        data.location.model.sync(ref),
+      ]).then(() => undefined)
+    }
+
+    const fail = (title: string, cause: unknown) =>
+      showToast({
+        variant: "error",
+        title,
+        description: formatServerError(cause, language.t),
+      })
+
     return (
       <SettingsList variant="catalog">
         <For each={props.items}>
           {(item) => {
             const key = { providerID: item.provider.id, modelID: item.id }
+            let trigger: HTMLButtonElement | undefined
+            let input: HTMLInputElement | undefined
+
+            const overridden = createMemo(() =>
+              hasModelNameOverride(data.location.config.list(data.location.default()), item.provider.id, item.id),
+            )
+
+            const updateName = async (name: string | null) => {
+              await serverSdk.api.experimental.config.update({
+                providers: { [item.provider.id]: { models: { [item.id]: { name } } } },
+              })
+              void refresh().catch(() => undefined)
+            }
+
+            // Clicking away keeps the typed name, as in the account and session name fields.
+            const rename = createInlineRename({
+              blurPolicy: "submit",
+              current: () => item.name,
+              input: () => input,
+              trigger: () => trigger,
+              onSave: async (name) => {
+                try {
+                  await updateName(name)
+
+                  return true
+                } catch (cause) {
+                  fail(language.t("settings.models.renameFailed"), cause)
+
+                  return false
+                }
+              },
+              onTimeout: () =>
+                showToast({
+                  variant: "error",
+                  title: language.t("settings.models.renameFailed"),
+                  description: language.t("settings.models.renameTimedOut"),
+                }),
+            })
+
+            const resetName = async () => {
+              try {
+                await updateName(null)
+              } catch (cause) {
+                fail(language.t("settings.models.resetFailed"), cause)
+              }
+            }
 
             return (
-              <SettingsRow title={item.name} description="">
-                <div>
-                  <Switch
-                    checked={models.visible(key)}
-                    onChange={(checked) => models.setVisibility(key, checked)}
-                    hideLabel
+              <SettingsRow
+                title={
+                  <Show
+                    when={!rename.open()}
+                    fallback={
+                      <InlineInput
+                        ref={input}
+                        aria-label={language.t("settings.models.modelName")}
+                        dir="auto"
+                        value={rename.draft()}
+                        readOnly={rename.saving()}
+                        aria-busy={rename.saving() || undefined}
+                        class="w-full"
+                        style={{ "text-align": "start" }}
+                        onInput={(event) => rename.input(event.currentTarget.value)}
+                        data-owns-escape
+                        onKeyDown={rename.keyDown}
+                        onBlur={rename.blur}
+                      />
+                    }
                   >
-                    {item.name}
-                  </Switch>
-                </div>
+                    <bdi>{item.name}</bdi>
+                  </Show>
+                }
+                description=""
+              >
+                <Show when={!rename.open()}>
+                  <div class="flex items-center gap-1">
+                    <Switch
+                      checked={models.visible(key)}
+                      onChange={(checked) => models.setVisibility(key, checked)}
+                      hideLabel
+                    >
+                      {item.name}
+                    </Switch>
+                    <Menu
+                      gutter={4}
+                      modal={false}
+                      placement="bottom-end"
+                      open={rename.menuOpen()}
+                      onOpenChange={rename.setMenu}
+                    >
+                      <Menu.Trigger
+                        ref={(element) => (trigger = element)}
+                        as={IconButton}
+                        variant="ghost-muted"
+                        size="small"
+                        icon={<Icon name="outline-dots" />}
+                        aria-label={language.t("settings.models.modelActions")}
+                      />
+                      <Menu.Portal>
+                        <Menu.Content>
+                          <Menu.Item onSelect={() => rename.start(item.name)}>
+                            {language.t("common.rename")}
+                          </Menu.Item>
+                          <Show when={overridden()}>
+                            <Menu.Item onSelect={() => void resetName()}>
+                              {language.t("settings.models.resetName")}
+                            </Menu.Item>
+                          </Show>
+                        </Menu.Content>
+                      </Menu.Portal>
+                    </Menu>
+                  </div>
+                </Show>
               </SettingsRow>
             )
           }}

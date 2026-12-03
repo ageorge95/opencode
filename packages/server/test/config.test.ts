@@ -99,6 +99,80 @@ it.live("updates the global shell without replacing unrelated JSONC", () =>
   }),
 )
 
+it.live("renames a model without replacing unrelated JSONC", () =>
+  Effect.gen(function* () {
+    const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-config-model-name-")))
+    const global = path.join(tmp.path, "global")
+    const config = path.join(global, "opencode.jsonc")
+    yield* Effect.promise(() => fs.mkdir(global, { recursive: true }))
+    yield* Effect.promise(() =>
+      fs.writeFile(
+        config,
+        `{
+  // keep this comment
+  "shell": "bash",
+  "providers": {
+    "anthropic": {
+      "models": {
+        "claude-sonnet-4-5": { "limit": { "context": 200000 } }
+      }
+    }
+  }
+}
+`,
+      ),
+    )
+    const server = yield* startServer(global)
+    const patch = (providers: unknown) =>
+      Effect.promise(() =>
+        fetch(new URL("/api/experimental/config", server.base), {
+          method: "PATCH",
+          headers: { ...server.headers, "content-type": "application/json" },
+          body: JSON.stringify({ providers }),
+        }),
+      )
+
+    const renamed = yield* patch({ anthropic: { models: { "claude-sonnet-4-5": { name: "Sonnet" } } } })
+    expect(renamed.status).toBe(204)
+    let text = yield* Effect.promise(() => fs.readFile(config, "utf8"))
+    expect(text).toContain("// keep this comment")
+    expect(text).toContain('"shell": "bash"')
+    expect(text).toContain('"name": "Sonnet"')
+    expect(text).toContain('"context": 200000')
+
+    const reset = yield* patch({ anthropic: { models: { "claude-sonnet-4-5": { name: null } } } })
+    expect(reset.status).toBe(204)
+    text = yield* Effect.promise(() => fs.readFile(config, "utf8"))
+    expect(text).not.toContain('"name"')
+    expect(text).toContain('"shell": "bash"')
+    expect(text).toContain('"context": 200000')
+  }),
+)
+
+it.live("removes a provider override left empty by a model reset", () =>
+  Effect.gen(function* () {
+    const tmp = yield* Effect.acquireDisposable(Effect.promise(() => tmpdir("opencode-config-model-reset-")))
+    const global = path.join(tmp.path, "global")
+    const config = path.join(global, "opencode.json")
+    yield* Effect.promise(() => fs.mkdir(global, { recursive: true }))
+    yield* Effect.promise(() =>
+      fs.writeFile(config, JSON.stringify({ shell: "bash", providers: { openai: { models: { "gpt-5": { name: "GPT" } } } } })),
+    )
+    const server = yield* startServer(global)
+    const response = yield* Effect.promise(() =>
+      fetch(new URL("/api/experimental/config", server.base), {
+        method: "PATCH",
+        headers: { ...server.headers, "content-type": "application/json" },
+        body: JSON.stringify({ providers: { openai: { models: { "gpt-5": { name: null } } } } }),
+      }),
+    )
+
+    expect(response.status).toBe(204)
+    const text = yield* Effect.promise(() => fs.readFile(config, "utf8"))
+    expect(JSON.parse(text)).toEqual({ shell: "bash" })
+  }),
+)
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
 }

@@ -32,6 +32,50 @@ export function latest<K extends keyof Info>(entries: readonly Entry[], key: K):
     ?.info[key]
 }
 
+function configValueAt(text: string, path: readonly string[]) {
+  let value: unknown = parse(text)
+  for (const key of path) {
+    if (typeof value !== "object" || value === null || Array.isArray(value) || !Object.hasOwn(value, key)) return
+    value = (value as Record<string, unknown>)[key]
+  }
+  return { value }
+}
+
+function hasConfigValue(text: string, path: readonly string[]) {
+  return configValueAt(text, path) !== undefined
+}
+
+function isEmptyConfigObject(text: string, path: readonly string[]) {
+  const found = configValueAt(text, path)
+  return (
+    found !== undefined &&
+    typeof found.value === "object" &&
+    found.value !== null &&
+    !Array.isArray(found.value) &&
+    Object.keys(found.value).length === 0
+  )
+}
+
+function editConfig(text: string, path: string[], value: unknown) {
+  return applyEdits(
+    text,
+    modify(text, path, value, {
+      formattingOptions: { tabSize: 2, insertSpaces: true },
+    }),
+  )
+}
+
+// Removes the empty objects a cleared override leaves behind, deepest first, and leaves anything else in place.
+function pruneEmptyConfigObjects(text: string, path: readonly string[]) {
+  let result = text
+  for (let depth = path.length; depth > 0; depth--) {
+    const current = path.slice(0, depth)
+    if (!isEmptyConfigObject(result, current)) break
+    result = editConfig(result, current, undefined)
+  }
+  return result
+}
+
 export type IntegrationResult = ConfigIntegration.IntegrationResult
 
 export interface Interface {
@@ -528,13 +572,23 @@ export const layer = (options?: Options) =>
             (yield* Effect.filter(candidates, fs.isFile)).at(-1) ?? path.join(directory, "opencode.jsonc")
           const text = (yield* fs.readFileStringSafe(filepath)) ?? "{}\n"
           const updated = yield* Effect.try({
-            try: () =>
-              applyEdits(
-                text,
-                modify(text, ["shell"], patch.shell ?? undefined, {
-                  formattingOptions: { tabSize: 2, insertSpaces: true },
-                }),
-              ),
+            try: () => {
+              let result = text
+              if (patch.shell !== undefined) result = editConfig(result, ["shell"], patch.shell ?? undefined)
+              for (const [providerID, provider] of Object.entries(patch.providers ?? {})) {
+                for (const [modelID, model] of Object.entries(provider.models)) {
+                  const modelPath = ["providers", providerID, "models", modelID, "name"]
+                  if (model.name === null) {
+                    if (!hasConfigValue(result, modelPath)) continue
+                    result = editConfig(result, modelPath, undefined)
+                    result = pruneEmptyConfigObjects(result, ["providers", providerID, "models", modelID])
+                    continue
+                  }
+                  result = editConfig(result, modelPath, model.name)
+                }
+              }
+              return result
+            },
             catch: (cause) => new FSUtil.FileSystemError({ method: "config.update", cause }),
           })
           yield* fs.writeWithDirs(filepath, updated.endsWith("\n") ? updated : `${updated}\n`)
