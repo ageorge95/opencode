@@ -136,6 +136,18 @@ export const Patch = Schema.Struct({
     mcp_apps: Schema.NullOr(Schema.Boolean).pipe(optional),
     env_secrets: Schema.NullOr(Schema.Boolean).pipe(optional),
   }).pipe(optional),
+  providers: Schema.Record(
+    Schema.String,
+    Schema.Struct({
+      models: Schema.Record(
+        Schema.String,
+        Schema.Struct({
+          name: Schema.NullOr(Schema.String).pipe(optional),
+          disabled: Schema.NullOr(Schema.Boolean).pipe(optional),
+        }),
+      ),
+    }),
+  ).pipe(optional),
 }).annotate({ identifier: "Config.Patch" })
 export interface Patch extends Schema.Schema.Type<typeof Patch> {}
 

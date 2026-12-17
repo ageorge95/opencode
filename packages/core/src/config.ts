@@ -649,8 +649,50 @@ function applyPatch(text: string, patch: Patch) {
     patch.experimental?.mcp_apps === undefined
       ? withAgents
       : editConfigJson(withAgents, ["experimental", "mcp_apps"], patch.experimental.mcp_apps ?? undefined)
-  if (patch.experimental?.env_secrets === undefined) return withMcpApps
-  return editConfigJson(withMcpApps, ["experimental", "env_secrets"], patch.experimental.env_secrets ?? undefined)
+  const withModels = patch.providers ? applyModelPatch(withMcpApps, patch.providers) : withMcpApps
+  if (patch.experimental?.env_secrets === undefined) return withModels
+  return editConfigJson(withModels, ["experimental", "env_secrets"], patch.experimental.env_secrets ?? undefined)
+}
+
+function applyModelPatch(text: string, providers: NonNullable<Patch["providers"]>) {
+  let result = text
+  for (const [providerID, provider] of Object.entries(providers)) {
+    for (const [modelID, model] of Object.entries(provider.models)) {
+      const modelPath = ["providers", providerID, "models", modelID]
+      for (const key of ["name", "disabled"] as const) {
+        const value = model[key]
+        if (value === undefined) continue
+        if (value !== null) {
+          result = editConfigJson(result, [...modelPath, key], value)
+          continue
+        }
+        if (configValueAt(result, [...modelPath, key]) === undefined) continue
+        result = pruneEmptyConfigObjects(editConfigJson(result, [...modelPath, key], undefined), modelPath)
+      }
+    }
+  }
+  return result
+}
+
+function configValueAt(text: string, jsonPath: readonly string[]) {
+  let value: unknown = parse(text, [], { allowTrailingComma: true })
+  for (const key of jsonPath) {
+    if (!isRecord(value) || !Object.hasOwn(value, key)) return
+    value = value[key]
+  }
+  return { value }
+}
+
+// Removes the empty objects a cleared override leaves behind, deepest first, and leaves anything else in place.
+function pruneEmptyConfigObjects(text: string, jsonPath: readonly string[]) {
+  let result = text
+  for (let depth = jsonPath.length; depth > 0; depth--) {
+    const current = jsonPath.slice(0, depth)
+    const found = configValueAt(result, current)
+    if (!found || !isRecord(found.value) || Object.keys(found.value).length > 0) break
+    result = editConfigJson(result, current, undefined)
+  }
+  return result
 }
 
 function applyAgentModelPatch(text: string, id: string, model: string | null) {
