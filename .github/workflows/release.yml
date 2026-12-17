@@ -4,6 +4,7 @@ run-name: "release ${{ github.event.release.tag_name }}"
 # Builds the Windows x64 desktop installer (opencode-desktop-win-x64.exe) for a GitHub release published on dev
 # and attaches it to that release. The installer bundles an opencode CLI built from the same commit, like upstream.
 # Builds are unsigned: the upstream Azure signing, notarization and publishing steps are not part of this fork.
+# Both the app and the CLI are built with auto-update off, so they never replace themselves with upstream releases.
 
 on:
   release:
@@ -53,6 +54,7 @@ jobs:
     env:
       OPENCODE_VERSION: ${{ needs.plan.outputs.version }}
       OPENCODE_CHANNEL: latest
+      OPENCODE_DISABLE_AUTOUPDATE: "1"
     steps:
       - name: Check out
         uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
@@ -108,11 +110,12 @@ jobs:
   build-desktop-windows:
     needs: [plan, build-cli]
     runs-on: windows-2025
-    timeout-minutes: 360
+    timeout-minutes: 120
     permissions:
       contents: write # uploads the installer to the release
     env:
       CARGO_INCREMENTAL: "0"
+      OPENCODE_DISABLE_AUTOUPDATE: "1"
       OPENCODE_VERSION: ${{ needs.plan.outputs.version }}
       OPENCODE_CHANNEL: latest
       OPENCODE_RUNE_VERSION: ${{ needs.plan.outputs.version }}
