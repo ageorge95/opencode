@@ -246,6 +246,7 @@ pub(super) fn trailing(s: &App, p: &Pal, scope: &str) -> Vec<El> {
         (s.narrow(), s.layout.narrow.sm()),
         crate::keymap::overrides::version(),
         crate::speech::listening(s),
+        crate::expand::size(s),
         (
             &meta.selected.model,
             &meta.selected.agent,
@@ -355,6 +356,8 @@ fn trailing_inner(s: &App, p: &Pal, scope: &str, meta: &ToolbarModelMeta) -> Vec
     let mic = crate::dictation::toolbar(s, p);
     let dictating = crate::dictation::is_active(s);
     let mut out = Vec::new();
+    // The expand toggle leads the cluster (`editor.tsx`'s `composer-actions`, `me-1`).
+    out.extend(crate::expand::button(s, p).map(|b| b.mr(4.0)));
     // Shell mode keeps Exit 12 pt before Send (`me-3`: 10 pt + 2 pt toolbar gap), unless a
     // dictation also runs beside it (`editor.tsx:491-528`).
     if shell {
@@ -405,6 +408,10 @@ fn folds(
         let picker_chev = t.chevrons;
         // The add button and its 2 pt margin, the room, and Send.
         let (mut sum, mut count) = (30.0 + 0.0 + 28.0_f32, 3usize);
+        if !session_view::style::touch_controls() {
+            // The expand toggle and its 4 pt margin.
+            sum += 28.0 + 4.0;
+        }
         if mic && (dictating || (shell_w.is_none() && t.mic)) {
             sum += 28.0 + MIC_GAP;
         }

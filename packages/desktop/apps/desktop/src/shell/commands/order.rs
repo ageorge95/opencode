@@ -96,6 +96,7 @@ pub const PROMPT_MODE_TOGGLE: u16 = 480;
 pub const PROMPT_MODE_SHELL: u16 = 490;
 pub const PROMPT_MODE_NORMAL: u16 = 500;
 pub const PROMPT_STOP: u16 = 505;
+pub const PROMPT_EXPAND: u16 = 507;
 pub const PROVIDER_CONNECT: u16 = 510;
 pub const SECRET_SET: u16 = 515;
 #[cfg(not(target_arch = "wasm32"))]

@@ -481,6 +481,9 @@ impl ComposerHost for App {
     fn composer_held_height(&self) -> Option<f32> {
         self.kernel.slots.get(&crate::suggestions::SUGGEST).state.held_height()
     }
+    fn composer_expanded_height(&self) -> Option<f32> {
+        crate::expand::height(self)
+    }
     fn composer_on_change(&mut self, tx: &mut Tx) {
         let before = composer_on_change_guards(self);
         crate::dictation::dismiss_error(self);

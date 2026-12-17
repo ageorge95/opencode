@@ -434,6 +434,9 @@ pub trait ComposerHost: TimelineHost {
     /// The height the composer holds while previews of other sizes replace its draft (Desktop's
     /// history list keeps the height it opened over, `editor.tsx:249`).
     fn composer_held_height(&self) -> Option<f32> { None }
+    /// The prompt's fixed height while the composer is expanded for a long prompt, in place of
+    /// the compact editor that grows to [`COMPOSER_MAX_H`] (`h-[max(40vh,180px)]`).
+    fn composer_expanded_height(&self) -> Option<f32> { None }
     fn composer_on_change(&mut self, tx: &mut Tx) { tx.follow_edge(); }
     fn composer_set_hovered(&mut self, _hovered: bool) {}
     fn composer_on_key(&mut self, _ev: &KeyEvent, _tx: &mut Tx) -> bool { false }
