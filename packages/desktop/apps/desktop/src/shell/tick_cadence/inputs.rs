@@ -30,7 +30,7 @@ pub(crate) fn capture_idle_activity(s: &App) -> IdleActivity {
         project_switcher: slot_is(sl, &crate::project_switcher::PROJECT_SWITCHER, |ps| ps.is_open()),
         // `workspace_tools.branch_picker` also runs `ensure_draft_worktrees()` on `Route::Draft(_)`.
         branch_picker: on_draft || slot_is(sl, &crate::new_worktree::NEW_WORKTREE, |nw| nw.picker.needs_poll()),
-        mentions: slot_is(sl, &crate::suggestions::SUGGEST, |sg| sg.state.context().is_some())
+        mentions: slot_is(sl, &crate::suggestions::SUGGEST, |sg| sg.state.context().is_some() || sg.state.path().is_some())
             || slot_is(sl, &crate::mentions::MENTIONS, |m| !m.is_idle()),
         find: slot_is(sl, &crate::find::FIND, |f| f.is_open()),
         model_picker: s.composer_ext.pickers.open() == Some(crate::pickers::Kind::Model),

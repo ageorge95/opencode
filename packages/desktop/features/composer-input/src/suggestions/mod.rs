@@ -107,6 +107,10 @@ pub trait SuggestionsHost {
     fn pick_mention(&mut self, key: &str) {
         let _ = key;
     }
+    /// Puts the picked `#` row's path in place of the `#query` before the caret, as plain text.
+    fn pick_path(&mut self, key: &str) {
+        let _ = key;
+    }
     /// Runs or inserts the picked `/` command `id` (`menu`: chosen from the commands menu).
     fn pick_command(&mut self, id: &str, menu: bool, tx: &mut Tx) {
         let _ = (id, menu, tx);
@@ -166,6 +170,17 @@ pub fn mention_trigger(before: &str, open: bool) -> Option<(usize, &str)> {
     None
 }
 
+/// The `#` before the caret and the query after it (`(?:^|\s)#([^\s#]*)$`): the `#` starts the text or
+/// follows whitespace, and the query is one run of non-space characters with no other `#`.
+pub fn hash_trigger(before: &str) -> Option<(usize, &str)> {
+    let token = before.rsplit_once(char::is_whitespace).map_or(before, |(_, tail)| tail);
+    let rest = token.strip_prefix('#')?;
+    if rest.contains('#') {
+        return None;
+    }
+    Some((before.len() - token.len(), rest))
+}
+
 /// Steps the machine and carries out what it asks; whether it took the key.
 pub fn suggest(host: &mut dyn SuggestionsHost, event: Event<'_>, tx: &mut Tx) -> bool {
     if machine::is_noop(&host.suggest().state, &event) {
@@ -201,6 +216,7 @@ fn apply_suggestion(host: &mut dyn SuggestionsHost, effect: Effect, tx: &mut Tx)
         }
         Effect::SetText(text) => put_end(&Entry { text, pills: Vec::new() }, host.composer_mut()),
         Effect::Mention(key) => host.pick_mention(&key),
+        Effect::InsertPath(key) => host.pick_path(&key),
         Effect::Command { id, menu } => {
             host.pick_command(&id, menu, tx);
             if !host.suggest().state.is_open() && directory_argument(&host.composer().text, host).is_some() {
@@ -254,6 +270,7 @@ fn apply_suggestion(host: &mut dyn SuggestionsHost, effect: Effect, tx: &mut Tx)
             let pick = match &host.suggest().state {
                 Popover::History { .. } => history_index(&id).map(Pick::History),
                 Popover::Context(_) => Some(Pick::Mention(id)),
+                Popover::Path(_) => Some(Pick::Path(id)),
                 Popover::CommandInline(_) | Popover::CommandMenu(_) => Some(Pick::Command(id)),
                 Popover::Directory { .. } => Some(Pick::Directory { path: id, complete }),
                 Popover::Closed | Popover::Browsing { .. } => None,
@@ -264,7 +281,7 @@ fn apply_suggestion(host: &mut dyn SuggestionsHost, effect: Effect, tx: &mut Tx)
         }
         Effect::Reveal(id) => {
             let (scroll, row) = match &host.suggest().state {
-                Popover::Context(_) => ("mentions-scroll", format!("mention-{id}")),
+                Popover::Context(_) | Popover::Path(_) => ("mentions-scroll", format!("mention-{id}")),
                 Popover::History { .. } => ("history-scroll", format!("history-row-{id}")),
                 Popover::Directory { .. } => ("directory-scroll", format!("directory-{id}")),
                 _ => ("commands-scroll", format!("command-{id}")),
@@ -277,7 +294,7 @@ fn apply_suggestion(host: &mut dyn SuggestionsHost, effect: Effect, tx: &mut Tx)
 /// The rows the keys can highlight, in order: a stale file search's aren't.
 pub fn suggestion_ids(host: &dyn SuggestionsHost) -> Vec<String> {
     match &host.suggest().state {
-        Popover::Context(list) => host.mention_suggestion_ids(&list.query),
+        Popover::Context(list) | Popover::Path(list) => host.mention_suggestion_ids(&list.query),
         Popover::CommandInline(_) | Popover::CommandMenu(_) => host.slash_suggestion_ids(),
         Popover::Directory { list, .. } if !host.directory_stale(&list.query) => host.directory_suggestion_ids(&list.query),
         Popover::History { list, .. } => history_rows(host, &list.query).into_iter().map(|(id, _)| id).collect(),
@@ -339,13 +356,19 @@ impl SmallStr {
 /// The composer's text changed by typing (`input.changed`).
 pub fn suggest_input(host: &mut dyn SuggestionsHost, tx: &mut Tx) {
     let is_context_open = matches!(host.suggest().state, Popover::Context(_));
-    let (context_match, command, directory) = {
+    let (context_match, path, command, directory) = {
         let composer = host.composer();
         let caret = composer.text.floor_char_boundary(composer.range().1.min(composer.text.len()));
         let before = &composer.text[..caret];
         let context_match: Option<&str> = mention_trigger(before, is_context_open)
             .filter(|(at, _)| !composer.pills().any(|(r, _)| r.start <= *at && *at < r.end))
             .map(|(_, q)| q);
+        // `@` wins over `#`, as in the historical app's `inputChanged`.
+        let path: Option<&str> = if context_match.is_some() {
+            None
+        } else {
+            hash_trigger(before).filter(|(at, _)| !composer.pills().any(|(r, _)| r.start <= *at && *at < r.end)).map(|(_, q)| q)
+        };
         let (command, directory): (Option<&str>, Option<(&str, &str)>) = if let Some(rest) = composer.text.strip_prefix('/') {
             if rest.find(char::is_whitespace).is_some() {
                 (None, directory_argument(&composer.text, host))
@@ -360,12 +383,13 @@ pub fn suggest_input(host: &mut dyn SuggestionsHost, tx: &mut Tx) {
         } else {
             (context_match, None)
         };
-        let ev = Event::Input { context: closed, context_open: open, command, directory };
+        let ev = Event::Input { context: closed, context_open: open, path, command, directory };
         if machine::is_noop(&host.suggest().state, &ev) {
             return;
         }
         (
             context_match.map(SmallStr::new),
+            path.map(SmallStr::new),
             command.map(SmallStr::new),
             directory.map(|(c, q)| (SmallStr::new(c), SmallStr::new(q))),
         )
@@ -384,6 +408,7 @@ pub fn suggest_input(host: &mut dyn SuggestionsHost, tx: &mut Tx) {
         Event::Input {
             context: closed,
             context_open: open,
+            path: path.as_ref().map(SmallStr::as_str),
             command: command.as_ref().map(SmallStr::as_str),
             directory: directory.as_ref().map(|(c, q)| (c.as_str(), q.as_str())),
         },
@@ -509,7 +534,7 @@ pub fn suggest_mode(host: &mut dyn SuggestionsHost) {
         || (!shell
             && matches!(
                 state,
-                Popover::Context(_) | Popover::CommandInline(_) | Popover::CommandMenu(_) | Popover::Directory { .. }
+                Popover::Context(_) | Popover::Path(_) | Popover::CommandInline(_) | Popover::CommandMenu(_) | Popover::Directory { .. }
             ))
     {
         return;

@@ -112,6 +112,10 @@ impl SuggestionsHost for App {
         App::pick_mention(self, key);
     }
 
+    fn pick_path(&mut self, key: &str) {
+        crate::mentions::pick_path(self, key);
+    }
+
     fn pick_command(&mut self, id: &str, menu: bool, tx: &mut Tx) {
         App::pick_command(self, id, menu, tx);
     }

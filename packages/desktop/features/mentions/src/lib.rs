@@ -170,6 +170,8 @@ pub trait MentionsHost: opencode_kernel::AppEnv + opencode_kernel::AppFeedback {
 
     /// The open `@` context popover's query (`None` when closed).
     fn mention_query(&self) -> Option<&str>;
+    /// Whether the open list is the `#` path list: only files and folders, picked as plain text.
+    fn mention_paths_only(&self) -> bool { false }
     /// The highlighted row key in the open `@` context popover.
     fn mention_active(&self) -> Option<&str>;
     /// Reconciles suggestion highlight and auto-close rules after mention search results land.
@@ -748,4 +750,28 @@ pub fn pick(host: &mut dyn MentionsHost, key: &str) {
         composer.insert(" ");
     }
     host.on_mention_inserted(&item);
+}
+
+/// The `#` row's path replaces the `#query` before the caret as plain text, with no pill, so the
+/// agent reads it with its tools (`addPath`): from the last `#` before the caret that isn't a pill's,
+/// or at the caret when there's none.
+pub fn pick_path(host: &mut dyn MentionsHost, key: &str) {
+    let Some(item) = index::mention_items_shared(host)
+        .iter()
+        .find(|i| i.key == key)
+        .cloned()
+        .or_else(|| index::shown_mention(host, key))
+    else {
+        return;
+    };
+    let composer = host.composer_mut();
+    let caret = composer.text.floor_char_boundary(composer.focus.min(composer.text.len()));
+    let pills: Vec<_> = composer.pills().map(|(r, _)| r).collect();
+    let at = composer.text[..caret]
+        .rmatch_indices('#')
+        .map(|(i, _)| i)
+        .find(|i| !pills.iter().any(|r| r.start <= *i && *i < r.end))
+        .unwrap_or(caret);
+    composer.set_selection(at, caret);
+    composer.insert(&item.label);
 }

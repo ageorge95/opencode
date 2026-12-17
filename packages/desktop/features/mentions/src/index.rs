@@ -100,6 +100,8 @@ struct ItemsKey {
     recent: Vec<String>,
     /// Current prompt attachments `(id, label, detail)` for `@` attachment mentions (`opencode#68157`).
     attachments: Vec<(String, String, String)>,
+    /// The `#` path list's rows: files and folders only.
+    paths: bool,
 }
 
 /// `sortGroupsBy`'s order (`interaction.ts:354`, `opencode#68157`).
@@ -183,6 +185,7 @@ fn sessions_key_eq(a: &SessionsKey, b: &SessionsKey, same_peer: impl Fn(&ServerK
 
 fn items_key_eq(a: &ItemsKey, b: &ItemsKey, same_peer: impl Fn(&ServerKey, &ServerKey) -> bool) -> bool {
     a.query == b.query
+        && a.paths == b.paths
         && sessions_key_eq(&a.sessions, &b.sessions, same_peer)
         && a.files == b.files
         && a.catalog == b.catalog
@@ -303,6 +306,7 @@ pub fn shown_mention(host: &dyn MentionsHost, key: &str) -> Option<Item> {
 /// `side_tab_keys()` or `mention_attachments()` whenever `context_stamp()` and upstream keys match.
 pub fn mention_items_shared(host: &dyn MentionsHost) -> Rc<[Item]> {
     let Some(query) = host.mention_query() else { return Rc::<[Item]>::from([]) };
+    let paths = host.mention_paths_only();
     let m = host.mentions();
     let stamp = host.sessions_stamp();
     let server = host.server_key();
@@ -339,6 +343,7 @@ pub fn mention_items_shared(host: &dyn MentionsHost) -> Rc<[Item]> {
         if stamped
             && let Some((k, items)) = &cache.items
             && k.query == query
+            && k.paths == paths
             && k.context_stamp == context_stamp
             && k.catalog == catalog
             && files_match(&k.files)
@@ -393,6 +398,7 @@ pub fn mention_items_shared(host: &dyn MentionsHost) -> Rc<[Item]> {
         context_stamp,
         recent,
         attachments,
+        paths,
     };
     let mut cache_ref = m.cache.borrow_mut();
     let cache = &mut *cache_ref;
@@ -406,10 +412,22 @@ pub fn mention_items_shared(host: &dyn MentionsHost) -> Rc<[Item]> {
         return Rc::clone(items);
     }
     let rows = cache.sessions.as_ref().map_or(&[][..], |s| &s.rows[..]);
+    let items = if key.paths {
+        path_items(host, &key)
+    } else {
+        mention_rows(host, &key, rows)
+    };
+    let shared: Rc<[Item]> = Rc::from(items);
+    cache.items = Some((key, Rc::clone(&shared)));
+    shared
+}
+
+/// The `@` list's rows: a query with a space lists only sessions and spaced attachments.
+fn mention_rows(host: &dyn MentionsHost, key: &ItemsKey, rows: &[Session]) -> Vec<Item> {
     let sessions = search_sessions(rows, &key.query);
     // Only session titles and attachment filenames hold spaces; fuzzy matches elsewhere would keep
     // the popover over prose (`interaction.ts:319-324`, `opencode#68157`).
-    let items = if key.query.chars().any(char::is_whitespace) {
+    if key.query.chars().any(char::is_whitespace) {
         let mut space_attachments: Vec<Item> = key
             .attachments
             .iter()
@@ -427,11 +445,32 @@ pub fn mention_items_shared(host: &dyn MentionsHost) -> Rc<[Item]> {
         space_attachments.extend(sessions);
         space_attachments
     } else {
-        context_items(host, &key, sessions)
+        context_items(host, key, sessions)
+    }
+}
+
+/// The `#` list's rows (`fileRows` for the historical app's `path` popover): the files open in
+/// side tabs, filtered by the query, then the server's file search, files and folders alike.
+fn path_items(host: &dyn MentionsHost, key: &ItemsKey) -> Vec<Item> {
+    let file = |path: &str, recent: bool| Item {
+        key: ["file:", path].concat(),
+        kind: Kind::File,
+        label: path.to_owned(),
+        description: String::new(),
+        content: path.to_owned(),
+        recent,
     };
-    let shared: Rc<[Item]> = Rc::from(items);
-    cache.items = Some((key, Rc::clone(&shared)));
-    shared
+    let needle = key.query.to_lowercase();
+    let mut items: Vec<Item> = if needle.is_empty() {
+        key.recent.iter().map(|p| file(p, true)).collect()
+    } else {
+        let targets: Vec<[Target; 1]> = key.recent.iter().map(|p| [Target::new(p)]).collect();
+        let objects: Vec<&[Target]> = targets.iter().map(|t| &t[..]).collect();
+        fuzzysort::go(&needle, &objects).into_iter().map(|i| file(&key.recent[i], true)).collect()
+    };
+    let (server, directory) = (&key.sessions.server, &key.sessions.directory);
+    items.extend(searched_files(host, server, directory, &key.query).into_iter().filter(|p| !key.recent.contains(p)).map(|p| file(&p, false)));
+    items
 }
 
 /// The popover's rows (`contextList`).

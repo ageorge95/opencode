@@ -281,11 +281,17 @@ impl MentionsHost for App {
     }
 
     fn mention_query(&self) -> Option<&str> {
-        self.kernel.slots.get(&crate::suggestions::SUGGEST).state.context().map(|l| l.query.as_str())
+        let state = &self.kernel.slots.get(&crate::suggestions::SUGGEST).state;
+        state.context().or_else(|| state.path()).map(|l| l.query.as_str())
+    }
+
+    fn mention_paths_only(&self) -> bool {
+        self.kernel.slots.get(&crate::suggestions::SUGGEST).state.path().is_some()
     }
 
     fn mention_active(&self) -> Option<&str> {
-        self.kernel.slots.get(&crate::suggestions::SUGGEST).state.context().and_then(|l| l.active.id())
+        let state = &self.kernel.slots.get(&crate::suggestions::SUGGEST).state;
+        state.context().or_else(|| state.path()).and_then(|l| l.active.id())
     }
 
     fn refresh_suggestions(&mut self, tx: &mut Tx) {
