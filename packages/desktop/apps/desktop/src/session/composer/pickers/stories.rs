@@ -1,6 +1,6 @@
 //! The storybook's Pickers story (Composer › Pickers): the open session's agent, model and
 //! effort in the toolbar. Its variants open the model list or show a pick the next prompt will
-//! switch the session to, Recent (the current model first) and Favorites leading it, a search
+//! switch the session to, Favorites leading it (with models used recently, which list no Recent section), a search
 //! that mistypes Gemini, or one that finds nothing. M opens and closes the list, E cycles the
 //! effort (⇧⌘D), A the agent (⌘.), F stars the lit model (⌘F), T types a typo, R replays.
 
@@ -25,7 +25,7 @@ pub const KEYS: &[Trigger] = &[
 pub const VARIANTS: &[(&str, usize)] = &[
     ("Model list", 0),
     ("Picked", 1),
-    ("Recent and Favorites", 2),
+    ("Favorites", 2),
     ("A typo in the search", 3),
     ("An empty search", 4),
 ];

@@ -27,10 +27,6 @@ pub fn init_open<S: PickerHost>(s: &mut S) {
         s.pickers_mut().presets_store.save(initial);
     }
     s.pickers_mut().preset_menu.reset();
-    if s.picker_presets_single_list() {
-        let recent = super::list::recent_at_open(s);
-        s.pickers_mut().preset_menu.recent = recent;
-    }
     let start = {
         let cur = current_preset(s);
         let list = rows(s);

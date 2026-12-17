@@ -131,7 +131,6 @@ impl Item {
 }
 
 pub const FAVORITES: &str = "Favorites";
-pub const RECENT: &str = "Recent";
 pub const FREE: &str = "Free";
 
 /// Server-scoped picker catalog (models, providers, integrations, limits, pricing, config, and

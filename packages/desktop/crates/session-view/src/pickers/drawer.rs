@@ -11,7 +11,7 @@
 use rune::{El, TextStyle, Tx, col, el, icon, row, text};
 use rune_theme_opencode::icons as ic;
 
-use super::{FAVORITES, FREE, Item, Kind, ModelAction, PickerHost, RECENT};
+use super::{FAVORITES, FREE, Item, Kind, ModelAction, PickerHost};
 use crate::palette::{Elevate as _, Pal};
 use crate::popover as pop;
 use crate::style::INSTANT;
@@ -56,7 +56,7 @@ fn models<S: PickerHost>(s: &S, p: &Pal) -> El {
         .elevate(p.raised)
         .child(field);
     let selected = s.picker_current(Kind::Model);
-    let items: Vec<Item> = s.picker_items().into_iter().filter(|i| i.group != FAVORITES && i.group != RECENT).collect();
+    let items: Vec<Item> = s.picker_items().into_iter().filter(|i| i.group != FAVORITES).collect();
     let mut groups = col().key("picker-drawer-groups").w_full().gap(12.0).pt(4.0).pb(16.0);
     let mut at = 0;
     while at < items.len() {

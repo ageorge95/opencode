@@ -1,5 +1,5 @@
 //! The storybook's `Pickers/Model picker`: Desktop's model dialog with several providers, one
-//! model under three of them, and three recent models under Recent. Its group headers say the
+//! model under three of them, and three recently used models (listed by provider: there is no Recent section). Its group headers say the
 //! providers' names ("Anomaly / RITB"), as the live list's do. Its Efforts variant opens the lit
 //! model's flyout beside it; its Favorite variant stars one model, so Favorites leads the list.
 //! Its Starred variants add Nimbus 3 under three providers with the free one starred: under

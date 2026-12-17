@@ -58,9 +58,6 @@ pub struct PresetMenuState {
     pub active: String,
     pub tweak: HashMap<String, Preset>,
     pub(super) speed_menu: SpeedMenu,
-    /// The one list's Recent models (`super::list`), as they stood when the menu opened: a click
-    /// applies a row with the menu open, and the rows must not move under the pointer.
-    pub recent: Vec<String>,
 }
 
 impl PresetMenuState {
@@ -70,7 +67,6 @@ impl PresetMenuState {
         self.active.clear();
         self.tweak.clear();
         self.speed_menu.step(SpeedEvent::Close);
-        self.recent.clear();
     }
 }
 
