@@ -51,6 +51,8 @@ module.exports = plugin.defineWindow((ctx) => {
     const selectionStore = Store.Value("selection", null);
     const collapsedStore = Store.Value("collapsed", {});
     const missingStore = Store.Value("missingOpen", false);
+    const hiddenStore = Store.Value("hidden", {});
+    const hiddenOpenStore = Store.Value("hiddenOpen", false);
 
     // overlay: { kind: "closed" } | { kind: "open", activeTab, until }
     // projects[server]: { kind: "loading", data } | { kind: "ready", data } | { kind: "failed", error, data }
@@ -58,6 +60,7 @@ module.exports = plugin.defineWindow((ctx) => {
     //         | { kind: "failed", key, error }   (next: { [projectId]: cursor } | null)
     // menu: { kind: "closed" } | { kind: "menu", target } | { kind: "rename", target }
     //     | { kind: "confirm", target } | { kind: "busy", target }
+    //     | { kind: "project-menu", target: { server, id, hidden } }
     const st = {
         /** @type {{ kind: "closed" } | { kind: "open", activeTab: string | null, until: number }} */
         overlay: { kind: "open", activeTab: activeTabId(), until: System.Now() + STARTUP_GRACE_MS },
@@ -229,6 +232,11 @@ module.exports = plugin.defineWindow((ctx) => {
         }
     }
 
+    function hiddenPaths(server) {
+        const hidden = hiddenStore.Get();
+        return hidden && Array.isArray(hidden[server]) ? hidden[server] : [];
+    }
+
     function findProject(sel) {
         const state = sel ? st.projects[sel.server] : null;
         if (!state || !state.data) {
@@ -239,11 +247,16 @@ module.exports = plugin.defineWindow((ctx) => {
         }
         // A row is its path; a selection saved before carries a server project id instead.
         const owns = (p) => p.id === sel.id || p.ids.includes(sel.id);
-        const live = state.data.live.find(owns);
+        const split = model.splitHidden(state.data, hiddenPaths(sel.server));
+        const hidden = split.hidden.find((row) => owns(row.project));
+        if (hidden) {
+            return { project: hidden.project, missing: hidden.missing, none: false, hidden: true };
+        }
+        const live = split.live.find(owns);
         if (live) {
             return { project: live, missing: false, none: false };
         }
-        const missing = state.data.missing.find(owns);
+        const missing = split.missing.find(owns);
         return missing ? { project: missing, missing: true, none: false } : null;
     }
 
@@ -281,8 +294,13 @@ module.exports = plugin.defineWindow((ctx) => {
         }
         for (const s of Servers.List()) {
             const state = st.projects[s.key];
-            if (state && state.data && state.data.live.length > 0) {
-                select(s.key, state.data.live[0].id);
+            if (!state || !state.data) {
+                continue;
+            }
+            const hidden = new Set(hiddenPaths(s.key));
+            const first = state.data.live.find((p) => !hidden.has(p.id));
+            if (first) {
+                select(s.key, first.id);
                 return;
             }
         }
@@ -314,6 +332,30 @@ module.exports = plugin.defineWindow((ctx) => {
 
     function toggleMissing() {
         missingStore.Set(!missingStore.Get());
+        redraw();
+    }
+
+    function toggleHiddenOpen() {
+        hiddenOpenStore.Set(!hiddenOpenStore.Get());
+        redraw();
+    }
+
+    function setHidden(server, id, hide) {
+        const current = hiddenStore.Get();
+        const next = Object.assign({}, current);
+        const list = Array.isArray(next[server]) ? next[server].slice() : [];
+        const filtered = list.filter((key) => key !== id);
+        if (hide) {
+            filtered.push(id);
+        }
+        if (filtered.length > 0) {
+            next[server] = filtered;
+        } else {
+            delete next[server];
+        }
+        hiddenStore.Set(next);
+        closeMenu();
+        ensureSelection();
         redraw();
     }
 
@@ -496,6 +538,12 @@ module.exports = plugin.defineWindow((ctx) => {
         redraw();
     }
 
+    function openProjectMenu(server, id, hidden, anchorKey) {
+        st.menu = { kind: "project-menu", target: { server, id, hidden } };
+        Popover.Open({ id: "session-menu", anchorKey, triggerKey: anchorKey, side: "bottom", align: "end", gap: 4 });
+        redraw();
+    }
+
     function menuTo(kind) {
         if (st.menu.kind === "closed") {
             return;
@@ -585,6 +633,11 @@ module.exports = plugin.defineWindow((ctx) => {
             redraw();
         }
     });
+    hiddenStore.Changed.Connect(() => {
+        ensureSelection();
+        redraw();
+    });
+    hiddenOpenStore.Changed.Connect(redraw);
 
     // --- Contributions -------------------------------------------------------------------------
 
@@ -600,6 +653,11 @@ module.exports = plugin.defineWindow((ctx) => {
         changed,
         collapsed: () => collapsedStore.Get(),
         missingOpen: () => missingStore.Get(),
+        hidden: () => hiddenStore.Get(),
+        hiddenOpen: () => hiddenOpenStore.Get(),
+        toggleHiddenOpen,
+        setHidden,
+        openProjectMenu,
         selection,
         findProject,
         select,

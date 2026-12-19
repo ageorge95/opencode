@@ -15,6 +15,10 @@ const DAY_MS = 86400000;
 
 const model = {};
 
+function segments(path) {
+    return String(path || "").split(/[\\/]+/).filter((p) => p.length > 0);
+}
+
 model.pathKey = function pathKey(path, windows) {
     let key = String(path || "").replace(/\\/g, "/");
     while (key.length > 1 && key.endsWith("/")) {
@@ -24,21 +28,30 @@ model.pathKey = function pathKey(path, windows) {
 };
 
 model.baseName = function baseName(path) {
-    const parts = String(path || "").split(/[\\/]+/).filter((p) => p.length > 0);
+    const parts = segments(path);
     return parts.length > 0 ? parts[parts.length - 1] : String(path || "");
+};
+
+const ROOT_NAME = "Root";
+const DEFAULT_PROJECT_NAME = "default project";
+
+// The server's root project: its `global` record (created by the V1 migration), whose path is the
+// filesystem root (`/` or `C:\`).
+model.isRoot = function isRoot(project) {
+    const root = segments(project.canonical);
+    return project.id === "global" || root.length === 0 || (root.length === 1 && /^[A-Za-z]:$/.test(root[0]));
 };
 
 // A project is named after the last folder of its path. The server's stored names are left out: a
 // name given once stays when the project's folder later moves (`C:\git_repos\my_personal_repo`
-// reading "git_repos").
+// reading "git_repos"). The root project is named "Root" instead of the drive or slash.
 model.projectName = function projectName(project) {
-    return model.isDefault(project) ? DEFAULT_NAME : model.baseName(project.canonical);
+    return model.isRoot(project) ? ROOT_NAME : model.baseName(project.canonical);
 };
 
-// The server's default project: its `global` record, whose path is the root (`/`).
-const DEFAULT_NAME = "Default project";
+// The onboarding folder (`Documents/Default Project`): pinned at the top of the live list.
 model.isDefault = function isDefault(project) {
-    return project.id === "global" || String(project.canonical || "").split(/[\\/]+/).filter((p) => p.length > 0).length === 0;
+    return model.projectName(project).toLowerCase() === DEFAULT_PROJECT_NAME;
 };
 
 model.avatarColor = function avatarColor(project) {
@@ -163,6 +176,25 @@ model.withGone = function withGone(data, gone) {
     return {
         live: data.live.filter((p) => !isGone(p)),
         missing: data.live.filter(isGone).concat(data.missing),
+    };
+};
+
+// Splits rows the user hid from the live and Missing lists into their own list. Hidden wins over
+// Missing: a hidden project whose folder is gone stays in Hidden (with `missing: true`).
+model.splitHidden = function splitHidden(data, hidden) {
+    const set = new Set(Array.isArray(hidden) ? hidden : []);
+    const hiddenRows = [];
+    const keep = (row, missing) => {
+        if (set.has(row.id)) {
+            hiddenRows.push({ project: row, missing });
+            return false;
+        }
+        return true;
+    };
+    return {
+        live: data.live.filter((row) => keep(row, false)),
+        missing: data.missing.filter((row) => keep(row, true)),
+        hidden: hiddenRows,
     };
 };
 
