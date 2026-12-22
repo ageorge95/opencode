@@ -50,9 +50,6 @@ pub struct PresetMenuState {
     pub(super) speed_menu: SpeedMenu,
     /// Where a row last saw the pointer, in window points ([`super::details::row_pointed`]).
     pub(super) pointer: std::cell::Cell<Option<[f32; 2]>>,
-    /// The one list's Recent models (`super::list`), as they stood when the menu opened: a click
-    /// applies a row with the menu open, and the rows must not move under the pointer.
-    pub recent: Vec<String>,
 }
 
 impl PresetMenuState {
@@ -62,7 +59,6 @@ impl PresetMenuState {
         self.tweak.clear();
         self.speed_menu.step(SpeedEvent::Close);
         self.pointer.set(None);
-        self.recent.clear();
     }
 }
 
@@ -80,7 +76,7 @@ pub struct Row<'a> {
     pub model: &'a Model,
 }
 
-/// The account copy and the original favorite or recent row share effort and speed edits.
+/// The account copy and the original favorite row share effort and speed edits.
 pub fn own_id(id: &str) -> &str {
     id.strip_prefix(super::list::CATALOG).unwrap_or(id)
 }
@@ -90,7 +86,7 @@ impl Row<'_> {
         own_id(&self.id)
     }
 
-    /// A row of the one list's account groups, below its Favorites and Recent.
+    /// A row of the one list's account groups, below its Favorites.
     pub fn is_catalog_row(&self) -> bool {
         self.id.starts_with(super::list::CATALOG)
     }
@@ -99,7 +95,6 @@ impl Row<'_> {
 #[derive(Clone, Copy)]
 pub enum Heading<'a> {
     Favorites,
-    Recent,
     Account(&'a str),
 }
 

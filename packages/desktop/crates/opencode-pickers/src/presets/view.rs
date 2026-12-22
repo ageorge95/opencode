@@ -519,7 +519,6 @@ pub(super) fn heading_key(heading: super::state::Heading<'_>) -> String {
     use super::state::Heading;
     match heading {
         Heading::Favorites => "preset-favorites".to_owned(),
-        Heading::Recent => "preset-recent".to_owned(),
         Heading::Account(id) => ["preset-account-", id].concat(),
     }
 }

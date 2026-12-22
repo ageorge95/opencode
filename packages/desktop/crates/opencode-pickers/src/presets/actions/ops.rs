@@ -24,7 +24,6 @@ pub(in super::super) trait PresetOps: 'static {
     fn selection(&self) -> Selection;
     fn commit_selection(&mut self, selected: Selection, kind: Kind);
     fn close_picker_with(&mut self, reason: menu::CloseReason, tx: &mut Tx);
-    fn recent_at_open(&self) -> Vec<String>;
     fn nudge_preset(&mut self, index: usize, delta: i32, tx: &mut Tx);
 }
 
@@ -49,10 +48,6 @@ impl<S: PickerHost> PresetOps for S {
 
     fn close_picker_with(&mut self, reason: menu::CloseReason, tx: &mut Tx) {
         <S as PickerHost>::close_picker_with(self, reason, tx);
-    }
-
-    fn recent_at_open(&self) -> Vec<String> {
-        super::super::list::recent_at_open(self)
     }
 
     fn nudge_preset(&mut self, index: usize, delta: i32, tx: &mut Tx) {
@@ -117,8 +112,6 @@ pub(super) fn init_open(s: &mut dyn PresetOps) {
     }
     s.pickers_mut().preset_menu.reset();
     super::super::details::dismiss(s.pickers_mut());
-    let recent = s.recent_at_open();
-    s.pickers_mut().preset_menu.recent = recent;
     let start = {
         let ro: &dyn PresetOps = s;
         let cur = current_preset(ro);
@@ -444,8 +437,8 @@ fn pick_toggle_list_next(
 
 /// Stars or unstars a row of the one list (`super::super::list`), keeping the highlight where the
 /// person is. A model's row among its account's models stays in place and takes the highlight with
-/// it; a Recent row moves up to the end of Favorites and the highlight follows it; a favorite that
-/// is unstarred leaves the list's top, and the highlight takes the row that moves into its place.
+/// it; a favorite that is unstarred leaves the list's top, and the highlight takes the row that
+/// moves into its place.
 #[allow(clippy::too_many_arguments)]
 fn toggle_favorite_in_list(
     s: &mut dyn PresetOps,

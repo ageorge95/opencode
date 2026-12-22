@@ -119,9 +119,9 @@ fn picker_current_ops(s: &dyn ops::HostOps, kind: Kind) -> String {
 }
 
 /// Whether a model item is currently shown inside the narrow/mobile model picker drawer
-/// (which omits Favorites/Recent and hides models under collapsed providers while not searching).
+/// (which omits Favorites and hides models under collapsed providers while not searching).
 pub(super) fn drawer_item_visible(pk: &Pickers, item: &Item) -> bool {
-    if item.group == crate::FAVORITES || item.group == crate::RECENT {
+    if item.group == crate::FAVORITES {
         return false;
     }
     !pk.search.text.trim().is_empty() || !pk.collapsed_providers.contains(&item.group)

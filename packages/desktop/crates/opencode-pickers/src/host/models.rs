@@ -1,7 +1,7 @@
 //! Model picker sections and provider ordering.
 
 use crate::order::{collapse_aliases, dedup_aliases, newest_first, same_name};
-use crate::{FAVORITES, FREE, Item, Model, Pickers, RECENT, search, workspace};
+use crate::{FAVORITES, FREE, Item, Model, Pickers, search, workspace};
 
 /// Groups `models` by provider id in the order each provider first appears.
 fn group_by_provider<'a>(models: impl IntoIterator<Item = &'a Model>) -> Vec<(String, Vec<&'a Model>)> {
@@ -16,9 +16,9 @@ fn group_by_provider<'a>(models: impl IntoIterator<Item = &'a Model>) -> Vec<(St
 }
 
 /// The model list, as Desktop's (`packages/app/src/providers/models/picker-sections.ts`
-/// `pickerSections`, `select-dialog.tsx`): with no search, Favorites then Recent lead it, each
-/// only when it has a model (with their provider after the name), and their models leave their
-/// provider's group, so none is listed twice. Console workspace providers list together at the
+/// `pickerSections`, `select-dialog.tsx`): with no search, Favorites lead it when it has a model
+/// (with their provider after the name), and their models leave their provider's group, so none is
+/// listed twice; there is no Recent section. Console workspace providers list together at the
 /// first managed provider's position (even when a search hides the workspace root). Free models
 /// leave their provider for a group of their own, always last (both when browsing and searching).
 ///
@@ -40,7 +40,7 @@ pub(super) fn model_items(pk: &Pickers, current: &str) -> Vec<Item> {
     let provider_filter = pk.provider_filter.as_deref();
     let matches_provider = |m: &Model| provider_filter.is_none_or(|p| m.provider() == p);
     let searching = !pk.search.text.trim().is_empty();
-    let (favorites, recent, raw_groups) = if searching {
+    let (favorites, raw_groups) = if searching {
         let query = search::Query::new(&pk.search.text);
         let score_model = |m: &Model| query.score(&[m.name.as_ref(), m.group.as_ref(), m.provider(), m.id()]);
         let visible_hits: Vec<(i64, &Model)> = pk.catalog.models.iter()
@@ -78,26 +78,17 @@ pub(super) fn model_items(pk: &Pickers, current: &str) -> Vec<Item> {
             })
             .collect();
         kept.sort_unstable_by(|a, b| b.1.cmp(&a.1).then_with(|| b.2.cmp(&a.2)).then_with(|| newest_first(a.3, b.3)).then_with(|| a.0.cmp(&b.0)));
-        (Vec::new(), Vec::new(), group_by_provider(kept.into_iter().map(|(_, _, _, m)| m)))
+        (Vec::new(), group_by_provider(kept.into_iter().map(|(_, _, _, m)| m)))
     } else {
         let prefs = &pk.prefs;
         let find = |k: &str| {
             let std_key = pk.standard_key(k);
             pk.catalog.models.find_key(&std_key).filter(|m| !m.is_speed() && pk.visible(m) && matches_provider(m))
         };
-        let cur = find(current);
         let favorites = dedup_aliases(prefs.favorites.iter().filter_map(|k| find(k)), current, prefs);
-        let recent = dedup_aliases(
-            prefs.recent.iter()
-                .filter_map(|k| find(k))
-                .filter(|m| !favorites.iter().any(|f| same_name(m, f)))
-                .map(|m| cur.filter(|c| same_name(m, c)).unwrap_or(m)),
-            current,
-            prefs,
-        );
         let mut rest: Vec<(usize, &Model)> = dedup_aliases(
             pk.catalog.models.iter()
-                .filter(|m| !m.is_speed() && pk.visible(m) && matches_provider(m) && !favorites.iter().chain(&recent).any(|x| same_name(m, x))),
+                .filter(|m| !m.is_speed() && pk.visible(m) && matches_provider(m) && !favorites.iter().any(|x| same_name(m, x))),
             current,
             prefs,
         )
@@ -105,16 +96,14 @@ pub(super) fn model_items(pk: &Pickers, current: &str) -> Vec<Item> {
         .enumerate()
         .collect();
         rest.sort_unstable_by(|&(ia, a), &(ib, b)| cmp_provider_rank(a, b).then_with(|| newest_first(a, b)).then_with(|| ia.cmp(&ib)));
-        (favorites, recent, group_by_provider(rest.into_iter().map(|(_, m)| m)))
+        (favorites, group_by_provider(rest.into_iter().map(|(_, m)| m)))
     };
 
     let split = opencode_kit::model::split_free_models(raw_groups);
     let managed = pk.console_provider_ids();
     let first_managed = split.groups.iter().position(|g| managed.contains(&g.category));
 
-    let mut out: Vec<Item> = favorites.iter().map(|m| item(m, FAVORITES, opencode_i18n::t!("dialog.model.favorites"), true))
-        .chain(recent.iter().map(|m| item(m, RECENT, opencode_i18n::t!("dialog.model.recent"), true)))
-        .collect();
+    let mut out: Vec<Item> = favorites.iter().map(|m| item(m, FAVORITES, opencode_i18n::t!("dialog.model.favorites"), true)).collect();
     let mut push_group = |g: &opencode_kit::model::ModelGroup<'_>| {
         out.extend(g.items.iter().map(|m| item(m, m.provider(), &m.group, false)));
     };

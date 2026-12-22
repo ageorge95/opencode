@@ -5,7 +5,7 @@
 //!   and 480 tall, less 24 and 96 in a small window, 12 pt corners on `bg-base`, floating.
 //! - **The search** (`select-dialog.css:49-96`): Search models, with Connect an integration and
 //!   Manage models at its end, and a hairline under it.
-//! - **The list** (`select-dialog.css:98-187`): Favorites, Recent, then each provider, under
+//! - **The list** (`select-dialog.css:98-187`): Favorites, then each provider, under
 //!   headers that stick for the whole list; 28 pt rows with the check before the name, and on
 //!   the lit row its effort, "Default ›", whose flyout ([`super::flyout`]) opens beside it.
 
@@ -415,7 +415,7 @@ fn model_row_inner(s: &dyn dialog_ops::DialogOps, p: &Pal, item: &Item, inputs: 
 }
 
 /// A model's row (`select-dialog.tsx:911-979`, `select-dialog.css:177-218`): its check slot, its
-/// name with the query marked, its provider after it in Favorites and Recent, Free and Latest,
+/// name with the query marked, its provider after it in Favorites, Free and Latest,
 /// and on the lit row the effort it would run with and a chevron. A press picks it.
 fn model_row<S: PickerHost>(s: &S, p: &Pal, item: &Item, inputs: ModelRowInputs) -> El {
     model_row_inner(s, p, item, inputs)
