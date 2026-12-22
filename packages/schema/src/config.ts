@@ -129,12 +129,22 @@ const AgentPatch = Schema.Struct({
   model: Schema.NullOr(ConfigModel.Short).pipe(optional),
 })
 
+const ModelPatch = Schema.Struct({
+  name: Schema.NullOr(Schema.String).pipe(optional),
+  disabled: Schema.NullOr(Schema.Boolean).pipe(optional),
+})
+
+const ProviderPatch = Schema.Struct({
+  models: Schema.Record(Schema.NonEmptyString, ModelPatch),
+})
+
 export const Patch = Schema.Struct({
   shell: Schema.NullOr(Schema.String).pipe(optional),
   agents: Schema.Record(Schema.NonEmptyString, AgentPatch).pipe(optional),
   experimental: Schema.Struct({
     mcp_apps: Schema.NullOr(Schema.Boolean).pipe(optional),
   }).pipe(optional),
+  providers: Schema.Record(Schema.NonEmptyString, ProviderPatch).pipe(optional),
 }).annotate({ identifier: "Config.Patch" })
 export interface Patch extends Schema.Schema.Type<typeof Patch> {}
 

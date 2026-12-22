@@ -654,8 +654,36 @@ function applyPatch(text: string, patch: Patch) {
         withShell,
       )
     : withShell
-  if (patch.experimental?.mcp_apps === undefined) return withAgents
-  return editConfigJson(withAgents, ["experimental", "mcp_apps"], patch.experimental.mcp_apps ?? undefined)
+  const withMcpApps = patch.experimental?.mcp_apps === undefined
+    ? withAgents
+    : editConfigJson(withAgents, ["experimental", "mcp_apps"], patch.experimental.mcp_apps ?? undefined)
+  if (!patch.providers) return withMcpApps
+  return Object.entries(patch.providers).reduce(
+    (current, [providerID, provider]) => applyProviderPatch(current, providerID, provider),
+    withMcpApps,
+  )
+}
+
+function applyProviderPatch(text: string, providerID: string, provider: { models: Record<string, { name?: string | null; disabled?: boolean | null }> }) {
+  return Object.entries(provider.models).reduce(
+    (current, [modelID, model]) => applyModelPatch(current, providerID, modelID, model),
+    text,
+  )
+}
+
+function applyModelPatch(
+  text: string,
+  providerID: string,
+  modelID: string,
+  model: { name?: string | null; disabled?: boolean | null },
+) {
+  const withName = model.name !== undefined
+    ? editConfigJson(text, ["providers", providerID, "models", modelID, "name"], model.name ?? undefined)
+    : text
+  const withDisabled = model.disabled !== undefined
+    ? editConfigJson(withName, ["providers", providerID, "models", modelID, "disabled"], model.disabled ?? undefined)
+    : withName
+  return pruneEmptyObjectPath(withDisabled, ["providers", providerID, "models", modelID])
 }
 
 function applyAgentModelPatch(text: string, id: string, model: string | null) {
@@ -727,16 +755,42 @@ function splitModelVariant(model: string): readonly [string, string | undefined]
   return [model.slice(0, hash), model.slice(hash + 1) || undefined]
 }
 
-function pruneEmptyObjectPath(text: string, [rootKey, childKey]: readonly [string, string]) {
+function pruneEmptyObjectPath(text: string, path: readonly string[]) {
   const parsed: unknown = parse(text, [], { allowTrailingComma: true })
   if (!isRecord(parsed)) return text
-  const root = parsed[rootKey]
-  if (!isRecord(root)) return text
-  const child = root[childKey]
-  const emptyChild = isRecord(child) && Object.keys(child).length === 0
-  const withoutChild = emptyChild ? editConfigJson(text, [rootKey, childKey], undefined) : text
-  const remaining = Object.keys(root).filter((key) => key !== childKey || !emptyChild)
-  return remaining.length === 0 ? editConfigJson(withoutChild, [rootKey], undefined) : withoutChild
+  // Navigate to the parent of the deepest key, bailing out if any intermediate is missing or not an object.
+  let parent: Record<string, unknown> = parsed
+  for (let i = 0; i < path.length - 1; i++) {
+    const next = parent[path[i]!]
+    if (!isRecord(next)) return text
+    parent = next
+  }
+  const key = path[path.length - 1]!
+  if (!Object.hasOwn(parent, key)) return text
+  const child = parent[key]
+  if (!isRecord(child) || Object.keys(child).length !== 0) return text
+  // Remove the deepest empty object, then prune empty ancestors upward, deepest first.
+  const mutablePath = path as string[]
+  let result = editConfigJson(text, mutablePath, undefined)
+  let slice = mutablePath.slice(0, -1)
+  while (slice.length > 0) {
+    const reparsed: unknown = parse(result, [], { allowTrailingComma: true })
+    if (!isRecord(reparsed)) break
+    let node: Record<string, unknown> = reparsed
+    let ok = true
+    for (let i = 0; i < slice.length - 1; i++) {
+      const next = node[slice[i]!]
+      if (!isRecord(next)) { ok = false; break }
+      node = next
+    }
+    if (!ok) break
+    const lastKey = slice[slice.length - 1]!
+    const grandchild = node[lastKey]
+    if (!isRecord(grandchild) || Object.keys(grandchild).length !== 0) break
+    result = editConfigJson(result, slice, undefined)
+    slice = slice.slice(0, -1)
+  }
+  return result
 }
 
 function editConfigJson(text: string, jsonPath: string[], value: unknown) {

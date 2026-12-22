@@ -2538,4 +2538,66 @@ describe("Config", () => {
       }),
     ),
   )
+
+  it.live("patches provider model name and disabled, pruning empty objects up to providers", () =>
+    Effect.acquireDisposable(Effect.promise(() => tmpdir())).pipe(
+      Effect.flatMap((tmp) => {
+        const global = path.join(tmp.path, "global")
+        const project = path.join(tmp.path, "project")
+        return Effect.promise(() => fs.mkdir(project, { recursive: true })).pipe(
+          Effect.andThen(
+            Effect.gen(function* () {
+              const config = yield* Config.Service
+              expect(config.update).toBeDefined()
+              yield* config.update!({
+                providers: {
+                  ollama: {
+                    models: {
+                      llama3: { name: "llama3.1", disabled: true },
+                    },
+                  },
+                },
+              })
+              const afterFirst = JSON.parse(
+                yield* Effect.promise(() => fs.readFile(path.join(global, "opencode.jsonc"), "utf8")),
+              )
+              expect(afterFirst).toEqual({
+                providers: { ollama: { models: { llama3: { name: "llama3.1", disabled: true } } } },
+              })
+              // Nulling name removes only that override, leaving disabled in place.
+              yield* config.update!({
+                providers: {
+                  ollama: {
+                    models: {
+                      llama3: { name: null },
+                    },
+                  },
+                },
+              })
+              const afterNameCleared = JSON.parse(
+                yield* Effect.promise(() => fs.readFile(path.join(global, "opencode.jsonc"), "utf8")),
+              )
+              expect(afterNameCleared).toEqual({
+                providers: { ollama: { models: { llama3: { disabled: true } } } },
+              })
+              // Nulling the last override empties the model, pruning deepest-first up to providers.
+              yield* config.update!({
+                providers: {
+                  ollama: {
+                    models: {
+                      llama3: { disabled: null },
+                    },
+                  },
+                },
+              })
+              const afterSecond = JSON.parse(
+                yield* Effect.promise(() => fs.readFile(path.join(global, "opencode.jsonc"), "utf8")),
+              )
+              expect(afterSecond).toEqual({})
+            }).pipe(Effect.provide(testLayer(project, global))),
+          ),
+        )
+      }),
+    ),
+  )
 })

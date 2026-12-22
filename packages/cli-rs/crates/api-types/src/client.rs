@@ -2562,6 +2562,9 @@ pub fn experimental_config_update(input: &ExperimentalConfigUpdateInput) -> Call
     if let Some(value) = &input.experimental {
         call.field("experimental", value);
     }
+    if let Some(value) = &input.providers {
+        call.field("providers", value);
+    }
     call
 }
 
@@ -3846,6 +3849,7 @@ pub fn probe(name: &str, input: &serde_json::Value) -> Option<Result<Call<serde_
                 shell: field(input, "shell")?,
                 agents: field(input, "agents")?,
                 experimental: field(input, "experimental")?,
+                providers: field(input, "providers")?,
             })
             .cast())
         })()),
