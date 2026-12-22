@@ -1,7 +1,7 @@
 #:schema ../plugin.schema.json
 id = "ag95-models-overview"
 name = "ag95-models-overview"
-version = "1.0.0"
+version = "1.0.1"
 contract = "1.15"
 description = "Every server's providers and models in one overview: rename models and enable or disable them"
 entry = "init.js"

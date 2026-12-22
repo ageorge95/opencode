@@ -1,5 +1,6 @@
 // The overview's drawing: the full-window layer under the titlebar with a search field and, per server,
 // each provider's models (a switch to enable or disable, a menu to rename), and the model menu popover.
+// The header also holds a non-persisted switch to hide or show disabled models (hidden at startup).
 
 const ui = require("@opencode/ui");
 const model = require("./model.js");
@@ -61,7 +62,8 @@ function content(env) {
         const groups = state && state.groups ? state.groups : null;
         const visible = [];
         for (const g of groups || []) {
-            const models = g.models.filter((m) => model.matches(query, m.name, m.id, g.name, g.id));
+            const candidates = env.st.hideDisabled ? g.models.filter((m) => m.enabled !== false) : g.models;
+            const models = candidates.filter((m) => model.matches(query, m.name, m.id, g.name, g.id));
             if (models.length > 0) {
                 visible.push({ group: g, models });
             }
@@ -93,11 +95,19 @@ function content(env) {
     }
     const loading = servers.some((s) => env.st.servers[s.key] && env.st.servers[s.key].kind === "loading" && !env.st.servers[s.key].groups);
     if (shown === 0 && !loading && rows.length === 0) {
-        rows.push(ui.text(I18n.T(searching ? "noMatch" : "empty"), { size: 13, color: "text-weaker", px: 8, py: 12 }));
+        const emptyKey = searching ? "noMatch" : env.st.hideDisabled ? "noEnabled" : "empty";
+        rows.push(ui.text(I18n.T(emptyKey), { size: 13, color: "text-weaker", px: 8, py: 12 }));
     }
     return [
         ui.row({ w: "full", h: 28, align: "center", gap: 8, px: 4 }, [
             ui.text(I18n.T("title"), { size: 14, weight: "semibold", color: "text-strong", grow: 1 }),
+            ui.text(I18n.T("hideDisabled"), { size: 12, color: "text-weak", noWrap: true }),
+            ui.switch({
+                key: "ag95-models-hide-disabled",
+                checked: env.st.hideDisabled,
+                label: I18n.T("hideDisabled"),
+                onChange: (event) => env.setHideDisabled(event.checked === true),
+            }),
             ui.iconButton({
                 key: "ag95-models-refresh",
                 icon: "refresh",
