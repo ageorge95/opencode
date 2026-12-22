@@ -93,17 +93,25 @@ function projectsColumn(env) {
     const ready = servers.filter((s) => s.state === "ready");
     const many = servers.length > 1;
     const sel = env.selection();
+    const hiddenStore = env.hidden();
     const groups = [];
     const missing = [];
+    const hiddenRows = [];
     let shown = 0;
     for (const server of servers) {
         const state = env.st.projects[server.key];
-        const data = state && state.data ? state.data : null;
+        const rawData = state && state.data ? state.data : null;
+        const data = rawData ? model.splitHidden(rawData, hiddenStore[server.key]) : null;
         const live = data ? data.live.filter((p) => model.matches(query, p.name, p.canonical)) : [];
         if (data) {
             for (const p of data.missing) {
                 if (model.matches(query, p.name, p.canonical)) {
                     missing.push({ server, project: p });
+                }
+            }
+            for (const row of data.hidden) {
+                if (model.matches(query, row.project.name, row.project.canonical)) {
+                    hiddenRows.push({ server, project: row.project, missing: row.missing });
                 }
             }
         }
@@ -121,10 +129,10 @@ function projectsColumn(env) {
             } else {
                 const none = model.noProject(I18n.T("noProject.name"));
                 if (model.matches(query, none.name)) {
-                    groups.push(projectRow(env, server, none, false, sel));
+                    groups.push(projectRow(env, server, none, false, sel, false, false));
                 }
                 for (const p of live) {
-                    groups.push(projectRow(env, server, p, false, sel));
+                    groups.push(projectRow(env, server, p, false, sel, false, false));
                 }
                 if (state.kind === "failed") {
                     groups.push(serverStatus(env, server, state));
@@ -138,11 +146,21 @@ function projectsColumn(env) {
         groups.push(missingHeader(env, missing.length, openMissing, searching));
         if (openMissing) {
             for (const m of missing) {
-                groups.push(projectRow(env, m.server, m.project, true, sel, many));
+                groups.push(projectRow(env, m.server, m.project, true, sel, many, false));
             }
         }
     }
-    if (shown === 0 && missing.length === 0 && ready.every((s) => env.st.projects[s.key] && env.st.projects[s.key].kind !== "loading")) {
+    if (hiddenRows.length > 0) {
+        const searching = query.trim().length > 0;
+        const openHidden = searching || env.hiddenOpen();
+        groups.push(hiddenHeader(env, hiddenRows.length, openHidden, searching));
+        if (openHidden) {
+            for (const m of hiddenRows) {
+                groups.push(projectRow(env, m.server, m.project, m.missing, sel, many, true));
+            }
+        }
+    }
+    if (shown === 0 && missing.length === 0 && hiddenRows.length === 0 && ready.every((s) => env.st.projects[s.key] && env.st.projects[s.key].kind !== "loading")) {
         groups.push(
             ui.text(I18n.T(query.trim().length > 0 ? "projects.noMatch" : "projects.empty"), {
                 size: 13,
@@ -257,8 +275,40 @@ function missingHeader(env, count, open, searching) {
     );
 }
 
-function projectRow(env, server, project, missing, sel, showServer) {
+function hiddenHeader(env, count, open, searching) {
+    return ui.row(
+        {
+            key: "ag95-hidden",
+            w: "full",
+            h: 28,
+            px: 6,
+            gap: 6,
+            align: "center",
+            radius: 6,
+            hover: "surface-hover",
+            press: "surface-press",
+            role: "button",
+            label: env.I18n.T("projects.hidden"),
+            help: env.I18n.T("projects.hiddenHelp"),
+            disabled: searching,
+            onPress: () => env.toggleHiddenOpen(),
+            mt: 10,
+        },
+        [
+            ui.icon(open ? "chevron-down" : "chevron-right", { size: 14, color: "icon-weak" }),
+            ui.text(env.I18n.T("projects.hidden"), { size: 12, weight: "medium", color: "text-weak", grow: 1 }),
+            ui.text(String(count), { size: 12, color: "text-weaker" }),
+        ]
+    );
+}
+
+function projectRow(env, server, project, missing, sel, showServer, hidden) {
     const selected = !!sel && sel.server === server.key && (project.id === sel.id || project.ids.includes(sel.id));
+    const menu = env.st.menu;
+    const menuTarget = menu.kind === "project-menu" ? menu.target : null;
+    const menuOpen = !!menuTarget && menuTarget.server === server.key && menuTarget.id === project.id;
+    const canToggleHidden = project.id !== model.NO_PROJECT && (hidden || !missing);
+    const anchor = `ag95-project-menu-${server.key}-${project.id}`;
     return ui.row(
         {
             key: `ag95-project-${server.key}-${project.id}`,
@@ -275,7 +325,7 @@ function projectRow(env, server, project, missing, sel, showServer) {
             label: project.name,
             help: project.canonical || env.I18n.T("noProject.help"),
             helpSide: "right",
-            opacity: missing ? 0.6 : 1,
+            opacity: missing ? 0.6 : hidden ? 0.75 : 1,
             onPress: () => env.select(server.key, project.id),
         },
         compact([
@@ -288,8 +338,22 @@ function projectRow(env, server, project, missing, sel, showServer) {
                 ]),
                 { size: 13, truncate: true, shrink: true, minW: 0, grow: 1 }
             ),
-            missing && showServer ? ui.text(server.name, { size: 11, color: "text-weaker", noWrap: true }) : null,
+            (missing || hidden) && showServer ? ui.text(server.name, { size: 11, color: "text-weaker", noWrap: true }) : null,
+            hidden ? ui.badge({ text: env.I18n.T("projects.hidden") }) : null,
             missing ? ui.badge({ text: env.I18n.T("projects.missing") }) : null,
+            canToggleHidden
+                ? ui.box({ revealOnHover: !menuOpen }, [
+                      ui.iconButton({
+                          key: anchor,
+                          icon: "outline-dots",
+                          size: "small",
+                          variant: "ghost-muted",
+                          label: env.I18n.T("projects.options"),
+                          menuTrigger: true,
+                          onPress: () => env.openProjectMenu(server.key, project.id, hidden, anchor),
+                      }),
+                  ])
+                : null,
         ])
     );
 }
@@ -474,6 +538,18 @@ view.sessionMenu = function sessionMenu(env, v) {
     }
     /** @type {UiBoxProps} */
     const card = { key: "ag95-menu-card", w: 240, pad: 4, gap: 2, radius: 8, fill: "surface-1", shadow: "floating" };
+    if (menu.kind === "project-menu") {
+        const target = menu.target;
+        return ui.col(card, [
+            menuItem(
+                "ag95-menu-toggle-hidden",
+                target.hidden ? "eye" : "outline-eye-slash",
+                I18n.T(target.hidden ? "projects.unhide" : "projects.hide"),
+                false,
+                () => env.setHidden(target.server, target.id, !target.hidden)
+            ),
+        ]);
+    }
     if (menu.kind === "busy") {
         return ui.col(card, [ui.row({ w: "full", py: 10, justify: "center" }, [ui.loader({ size: 16 })])]);
     }
