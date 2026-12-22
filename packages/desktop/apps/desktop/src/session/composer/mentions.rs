@@ -135,7 +135,7 @@ pub mod directory {
             (m.directory_close)(app);
         } else {
             split::lazy::cancel_directory(app);
-            if app.kernel.slots.try_untracked(&crate::suggestions::SUGGEST).is_none_or(|sg| sg.state.context().is_none()) {
+            if app.kernel.slots.try_untracked(&crate::suggestions::SUGGEST).is_none_or(|sg| sg.state.context().is_none() && sg.state.path().is_none()) {
                 split::lazy::cancel_context(app);
             }
         }
@@ -144,12 +144,12 @@ pub mod directory {
 
 /// The open `@` list's query (synchronous, no `dyn MentionsHost`).
 pub fn query(app: &App) -> Option<String> {
-    app.kernel.slots.get(&crate::suggestions::SUGGEST).state.context().map(|l| l.query.clone())
+    app.kernel.slots.get(&crate::suggestions::SUGGEST).state.context().or_else(|| app.kernel.slots.get(&crate::suggestions::SUGGEST).state.path()).map(|l| l.query.clone())
 }
 
 /// The highlighted row key in the open `@` list (synchronous, no `dyn MentionsHost`).
 pub fn active(app: &App) -> Option<String> {
-    app.kernel.slots.get(&crate::suggestions::SUGGEST).state.context().and_then(|l| l.active.id()).map(str::to_owned)
+    app.kernel.slots.get(&crate::suggestions::SUGGEST).state.context().or_else(|| app.kernel.slots.get(&crate::suggestions::SUGGEST).state.path()).and_then(|l| l.active.id()).map(str::to_owned)
 }
 
 /// Approximate heap bytes retained by [`MENTIONS`] and [`SESSION_REFS`], deduplicating shared
@@ -552,11 +552,17 @@ impl MentionsHost for App {
     }
 
     fn mention_query(&self) -> Option<&str> {
-        self.kernel.slots.get(&crate::suggestions::SUGGEST).state.context().map(|l| l.query.as_str())
+        let state = &self.kernel.slots.get(&crate::suggestions::SUGGEST).state;
+        state.context().or_else(|| state.path()).map(|l| l.query.as_str())
+    }
+
+    fn mention_paths_only(&self) -> bool {
+        self.kernel.slots.get(&crate::suggestions::SUGGEST).state.path().is_some()
     }
 
     fn mention_active(&self) -> Option<&str> {
-        self.kernel.slots.get(&crate::suggestions::SUGGEST).state.context().and_then(|l| l.active.id())
+        let state = &self.kernel.slots.get(&crate::suggestions::SUGGEST).state;
+        state.context().or_else(|| state.path()).and_then(|l| l.active.id())
     }
 
     fn refresh_suggestions(&mut self, tx: &mut Tx) { App::refresh_suggestions(self, tx); }
@@ -628,6 +634,11 @@ impl App {
         if let Some(m) = split::ready_module(self) { (m.pick)(self, key); }
     }
 
+    /// Replaces the `#query` before the caret with the picked row's path as plain text.
+    pub fn pick_path(&mut self, key: &str) {
+        if let Some(m) = split::ready_module(self) { (m.pick_path)(self, key); }
+    }
+
     /// The open list's searches follow its query, and the directory's catalog is read once it opens.
     pub(crate) fn sync_mention_search(&mut self, tx: &mut Tx) {
         #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
@@ -636,7 +647,7 @@ impl App {
         if let Some(m) = split::ready_module(self) {
             (m.sync_search)(self, tx);
         } else {
-            let open = self.kernel.slots.try_untracked(&crate::suggestions::SUGGEST).is_some_and(|sg| sg.state.context().is_some());
+            let open = self.kernel.slots.try_untracked(&crate::suggestions::SUGGEST).is_some_and(|sg| sg.state.context().is_some() || sg.state.path().is_some());
             if open { split::lazy::on_context_open(self, tx); } else { split::lazy::cancel_context(self); }
         }
     }

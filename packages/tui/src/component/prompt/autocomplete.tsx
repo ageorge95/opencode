@@ -36,7 +36,7 @@ import type { ChipData, PromptInfo, PromptPartRef } from "../../prompt/history"
 import { useFrecency } from "../../prompt/frecency"
 import { deleteCells } from "../../prompt/content"
 import { Keymap, type KeymapCommand } from "../../context/keymap"
-import { mentionTriggerIndex, slashTriggerIndex } from "../../prompt/display"
+import { hashTriggerIndex, mentionTriggerIndex, slashTriggerIndex } from "../../prompt/display"
 import type { FileSystemEntry } from "@opencode/client"
 import { Skill } from "@opencode/schema/skill"
 import { stringWidth } from "../../util/string-width"
@@ -54,7 +54,7 @@ import {
 
 export type AutocompleteRef = {
   onInput: (value: string) => void
-  visible: false | "reference" | "command" | "directory"
+  visible: false | "reference" | "command" | "directory" | "path"
   completeQueueableCommand: () => boolean
 }
 
@@ -349,6 +349,11 @@ export function Autocomplete(props: {
     input.insertText(directory)
   }
 
+  // "#" selection: the path replaces the "#query" text, without an attachment part
+  function insertPath(value: string, isDirectory: boolean) {
+    insertDirectory(isDirectory && !value.endsWith("/") ? `${value}/` : value)
+  }
+
   const fileSearchKey = createMemo(
     () => {
       if (!store.visible || store.visible === "command") return
@@ -376,7 +381,7 @@ export function Autocomplete(props: {
         }
       }
       return {
-        mode: "reference" as const,
+        mode: store.visible === "path" ? ("path" as const) : ("reference" as const),
         directory: location.current?.directory,
         query: base,
         alias: undefined,
@@ -529,6 +534,19 @@ export function Autocomplete(props: {
 
   const visibleFileOptions = createMemo((): AutocompleteOption[] => {
     const value = visibleFiles()
+    if (store.visible === "path") {
+      const width = props.anchor().width - 4
+      return value.entries.map((item): AutocompleteOption => {
+        const isDirectory = item.entry.type === "directory"
+        return {
+          display: Locale.truncateMiddle(item.displayPath, width),
+          value: item.displayPath,
+          isDirectory,
+          path: item.displayPath,
+          onSelect: () => insertPath(item.displayPath, isDirectory),
+        }
+      })
+    }
     if (store.visible !== "reference") return value.options
     const lineRange = parseFileLineRange(search()).lineRange
     const width = props.anchor().width - 4
@@ -689,13 +707,16 @@ export function Autocomplete(props: {
 
     // Files come from fff already fuzzy ranked and filtered
     // it shouldn't be additionally sorted by fuzzysort as it will loose the results
-    const fileOptions: AutocompleteOption[] = store.visible === "reference" ? fileSearchOptions : []
+    const fileOptions: AutocompleteOption[] =
+      store.visible === "reference" || store.visible === "path" ? fileSearchOptions : []
     const nonFileOptions: AutocompleteOption[] =
       store.visible === "reference"
         ? [...skillOptions(), ...referenceAliasesValue, ...agentsValue]
-        : store.index === 0
-          ? [...commandsValue]
-          : []
+        : store.visible === "path"
+          ? []
+          : store.index === 0
+            ? [...commandsValue]
+            : []
 
     if (!searchValue) {
       return [...nonFileOptions, ...fileOptions]
@@ -874,7 +895,7 @@ export function Autocomplete(props: {
         group: "Autocomplete",
         run() {
           const selected = options()[store.selected]
-          if (selected?.isDirectory) {
+          if (store.visible !== "path" && selected?.isDirectory) {
             expandDirectory()
             return
           }
@@ -974,6 +995,14 @@ export function Autocomplete(props: {
         if (idx !== undefined) {
           show("reference")
           setStore("index", idx)
+          return
+        }
+
+        // Check for "#" trigger - like "@", but the selection inserts plain path text
+        const hash = hashTriggerIndex(beforeCursor, renderer.widthMethod)
+        if (hash !== undefined) {
+          show("path")
+          setStore("index", hash)
         }
       },
     })
@@ -997,11 +1026,18 @@ export function Autocomplete(props: {
       if (fileSearch.failed) return "Could not search directories. Keep typing to try again."
       return "No matching directories"
     }
+    if (store.visible === "path") {
+      if (files.loading) return "Searching…"
+      if (fileSearch.failed) return "Could not search files. Keep typing to try again."
+      return "No matching files or folders"
+    }
     if (files.loading) return "Searching…"
     if (fileSearch.failed) return "Could not search files. Keep typing to try again."
     return "No matching files, agents, or references"
   })
-  const emptyError = createMemo(() => store.visible === "reference" && !files.loading && visibleFiles().failed)
+  const emptyError = createMemo(
+    () => (store.visible === "reference" || store.visible === "path") && !files.loading && visibleFiles().failed,
+  )
   // The scrollbox paints this under the classic design; new designs paint it per row.
   const rowBackground = () => (newDesigns() ? theme.background.raised.high : undefined)
   const labels = {

@@ -2,7 +2,7 @@
 //! (`features/composer-input`).
 
 pub use opencode_feature_composer_input::suggestions::{
-    Suggest, SuggestionsHost, machine, mention_trigger, popover,
+    Suggest, SuggestionsHost, machine, mention_trigger, hash_trigger, popover,
 };
 
 use rune::{KeyEvent, TextEdit, Tx};
@@ -115,6 +115,10 @@ impl SuggestionsHost for App {
 
     fn pick_mention(&mut self, key: &str) {
         App::pick_mention(self, key);
+    }
+
+    fn pick_path(&mut self, key: &str) {
+        App::pick_path(self, key);
     }
 
     fn pick_command(&mut self, id: &str, menu: bool, tx: &mut Tx) {

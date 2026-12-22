@@ -164,7 +164,7 @@ fn capture_idle_activity(s: &App) -> IdleActivity {
                 nw.picker.needs_poll()
             }),
         mentions: slot_is(sl, &crate::suggestions::SUGGEST, |sg| {
-            sg.state.context().is_some()
+            sg.state.context().is_some() || sg.state.path().is_some()
         }) || slot_is(sl, &crate::mentions::MENTIONS, |m| !m.is_idle()),
         find: slot_is(sl, &crate::find::FIND, |f| f.is_open()),
         model_picker: s.composer_ext.pickers.open() == Some(crate::pickers::Kind::Model),

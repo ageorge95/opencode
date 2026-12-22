@@ -348,3 +348,22 @@ test("respects hidden references, alias boundaries, error isolation, loading iso
   delay.resolve()
   await late.waitForFrame((frame) => frame.includes("home/README.md"))
 })
+
+test("# lists workspace files and inserts the picked path as plain text without an attachment", async () => {
+  await using setup = await mount()
+  const editor = setup.renderer.currentFocusedEditor!
+
+  await setup.mockInput.typeText("see #home")
+  await setup.waitFor(() => setup.calls.some((call) => call.path === "/api/fs/find" && call.query === "home"))
+  await setup.waitForFrame((frame) => frame.includes("src/homepage.tsx"))
+  // Only paths: no skills, references or agents.
+  expect(setup.captureCharFrame()).not.toContain("@home")
+
+  setup.mockInput.pressEnter()
+  await setup.waitFor(() => editor.plainText === "see src/homepage.tsx")
+
+  setup.mockInput.pressEnter()
+  const payload = await setup.submitted
+  expect(payload.text).toBe("see src/homepage.tsx")
+  expect(payload.files ?? []).toEqual([])
+})

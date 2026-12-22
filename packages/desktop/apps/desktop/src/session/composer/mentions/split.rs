@@ -47,6 +47,7 @@ pub(super) struct MentionsModule {
     pub(super) mention_items_shared: fn(&App) -> Rc<[Item]>,
     pub(super) mention_items: fn(&App) -> Vec<Item>,
     pub(super) pick: fn(&mut App, &str),
+    pub(super) pick_path: fn(&mut App, &str),
     pub(super) sync_search: fn(&mut App, &mut Tx),
     pub(super) poll: fn(&mut App, &mut Tx) -> bool,
     pub(super) mention_wire: fn(&App) -> Wire,
@@ -108,6 +109,7 @@ fn build_module() -> MentionsModule {
         mention_items_shared: |s| opencode_feature_mentions::mention_items_shared(s),
         mention_items: |s| opencode_feature_mentions::mention_items(s),
         pick: |s, key| opencode_feature_mentions::pick(s, key),
+        pick_path: |s, key| opencode_feature_mentions::pick_path(s, key),
         sync_search: |s, tx| opencode_feature_mentions::sync_search(s, tx),
         poll: |s, tx| opencode_feature_mentions::poll(s, tx),
         mention_wire: |s| opencode_feature_mentions::mention_wire(s),
@@ -136,6 +138,7 @@ fn build_module() -> MentionsModule {
             None => opencode_feature_mentions::index::empty_items_shared(s).to_vec(),
         },
         pick: |s, key| match search_split::ready_module(s) { Some(sm) => (sm.pick)(s, key), None => search_split::pick_empty(s, key) },
+        pick_path: |s, key| match search_split::ready_module(s) { Some(sm) => (sm.pick_path)(s, key), None => search_split::pick_path_empty(s, key) },
         sync_search: |s, tx| match search_split::ready_module(s) { Some(sm) => (sm.sync_search)(s, tx), None => search_split::sync_unloaded(s, tx) },
         poll: |s, tx| match search_split::ready_module(s) { Some(sm) => (sm.poll)(s, tx), None => false },
         mention_wire: |s| opencode_feature_mentions::mention_wire(s),
@@ -193,7 +196,7 @@ fn render_ready_overlay(s: &App, cx: &Cx<App>, m: MentionsModule) -> Vec<El> {
 
 pub(super) fn is_open(s: &App) -> bool {
     #[cfg(not(all(target_arch = "wasm32", rune_wasm_split)))]
-    { s.kernel.slots.get(&SUGGEST).state.context().is_some() }
+    { s.kernel.slots.get(&SUGGEST).state.context().is_some() || s.kernel.slots.get(&SUGGEST).state.path().is_some() }
     #[cfg(all(target_arch = "wasm32", rune_wasm_split))]
     lazy::is_open(s)
 }
@@ -317,7 +320,7 @@ pub(super) mod lazy {
         if is_stale { toast_load_failure(s, SURFACE_NAME, true); } else { request_load(s, tx); }
     }
     pub(super) fn close_suggest(s: &mut App, want_ctx: bool, want_dir: bool, tx: Option<&mut Tx>) {
-        let close_ctx = want_ctx && s.kernel.slots.try_untracked(&SUGGEST).is_some_and(|sg| sg.state.context().is_some());
+        let close_ctx = want_ctx && s.kernel.slots.try_untracked(&SUGGEST).is_some_and(|sg| sg.state.context().is_some() || sg.state.path().is_some());
         let close_dir = want_dir && has_directory_open(s);
         if !close_ctx && !close_dir { return; }
         if let Some(tx) = tx { s.suggest(machine::Event::Close, tx); }
@@ -386,7 +389,7 @@ pub(super) mod lazy {
     pub(super) fn is_open(s: &App) -> bool {
         let st = s.kernel.slots.get(&MENTIONS_SPLIT);
         if st.phase == LoadPhase::Initialized {
-            let ctx_open = s.kernel.slots.get(&SUGGEST).state.context().is_some();
+            let ctx_open = s.kernel.slots.get(&SUGGEST).state.context().is_some() || s.kernel.slots.get(&SUGGEST).state.path().is_some();
             let (dir_pending, invalid) = search_split::pending_status(s, st, true);
             if invalid { schedule_poll_now(s); }
             return ctx_open || dir_pending;

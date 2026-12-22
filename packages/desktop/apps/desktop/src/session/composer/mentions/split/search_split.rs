@@ -56,14 +56,16 @@ pub(super) fn directory_open(s: &App, tracked: bool) -> bool {
 pub(super) fn context_query_non_empty(s: &App, tracked: bool) -> bool {
     if tracked {
         s.kernel.slots.get(&SUGGEST).state.context().is_some_and(|l| !l.query.is_empty())
+            || s.kernel.slots.get(&SUGGEST).state.path().is_some_and(|l| !l.query.is_empty())
     } else {
         s.kernel.slots.try_untracked(&SUGGEST).and_then(|sg| sg.state.context()).is_some_and(|l| !l.query.is_empty())
+            || s.kernel.slots.try_untracked(&SUGGEST).and_then(|sg| sg.state.path()).is_some_and(|l| !l.query.is_empty())
     }
 }
 
 pub(super) fn context_needs_search(s: &App) -> bool {
     let _paused = Paused::new();
-    let Some(list) = s.kernel.slots.try_untracked(&SUGGEST).and_then(|sg| sg.state.context()) else { return false };
+    let Some(list) = s.kernel.slots.try_untracked(&SUGGEST).and_then(|sg| sg.state.context().or_else(|| sg.state.path())) else { return false };
     if !list.query.is_empty() { return true; }
     if !matches!(&*s.source, Source::Live { .. }) { return false; }
     let Some(m) = s.kernel.slots.try_untracked(&super::super::MENTIONS) else { return true };
@@ -111,8 +113,8 @@ impl ModalOrigin {
         let nav_index = if tracked { s.nav.index() } else { Tracked::untracked(&s.nav).index() };
         let settings_open = if tracked { s.settings_open() }
             else { s.kernel.slots.try_untracked(&crate::settings::SETTINGS_SCREEN).is_some_and(|st| st.is_open()) };
-        let context_open = if tracked { s.kernel.slots.get(&SUGGEST).state.context().is_some() }
-            else { s.kernel.slots.try_untracked(&SUGGEST).is_some_and(|sg| sg.state.context().is_some()) };
+        let context_open = if tracked { s.kernel.slots.get(&SUGGEST).state.context().is_some() || s.kernel.slots.get(&SUGGEST).state.path().is_some() }
+            else { s.kernel.slots.try_untracked(&SUGGEST).is_some_and(|sg| sg.state.context().is_some() || sg.state.path().is_some()) };
         if !context_open || !self.origin.matches_server(s) || !same_route || nav_index != self.nav_index || settings_open != self.settings_open {
             return false;
         }
@@ -142,6 +144,7 @@ pub(super) struct MentionsSearchModule {
     pub(super) mention_items_shared: fn(&dyn MentionsHost) -> Rc<[Item]>,
     pub(super) mention_items: fn(&dyn MentionsHost) -> Vec<Item>,
     pub(super) pick: fn(&mut dyn MentionsHost, &str),
+    pub(super) pick_path: fn(&mut dyn MentionsHost, &str),
     pub(super) sync_search: fn(&mut dyn MentionsHost, &mut Tx),
     pub(super) poll: fn(&mut dyn MentionsHost, &mut Tx) -> bool,
     pub(super) directory_sync: fn(&mut dyn MentionsHost, Option<&str>, &mut Tx),
@@ -156,6 +159,7 @@ fn build_module() -> MentionsSearchModule {
         mention_items_shared: opencode_feature_mentions::mention_items_shared,
         mention_items: opencode_feature_mentions::mention_items,
         pick: opencode_feature_mentions::pick,
+        pick_path: opencode_feature_mentions::pick_path,
         sync_search: opencode_feature_mentions::sync_search,
         poll: opencode_feature_mentions::poll,
         directory_sync: directory::sync,
@@ -214,6 +218,31 @@ pub(super) fn pick_empty(s: &mut App, key: &str) {
         composer.insert(" ");
     }
     <App as MentionsHost>::on_mention_inserted(s, &item);
+}
+/// Inserts a picked `#` path row before `mentions_search` loads. Reuses the mentions popover's
+/// rows; the path replaces the `#query` as plain text.
+pub(super) fn pick_path_empty(s: &mut App, key: &str) {
+    let item = opencode_feature_mentions::index::empty_items_shared(s)
+        .iter()
+        .find(|i| i.key == key)
+        .cloned();
+    let item = match item {
+        Some(found) => found,
+        None => match opencode_feature_mentions::shown_mention(s, key) {
+            Some(found) => found,
+            None => return,
+        },
+    };
+    let composer = <App as MentionsHost>::composer_mut(s);
+    let caret = composer.text.floor_char_boundary(composer.focus.min(composer.text.len()));
+    let pills: Vec<_> = composer.pills().map(|(r, _)| r).collect();
+    let at = composer.text[..caret]
+        .rmatch_indices('#')
+        .map(|(i, _)| i)
+        .find(|i| !pills.iter().any(|r| r.start <= *i && *i < r.end))
+        .unwrap_or(caret);
+    composer.set_selection(at, caret);
+    composer.insert(&item.label);
 }
 
 /// Per-window loader slot and deferred search state stored inside [`MENTIONS_SPLIT`].
@@ -449,7 +478,7 @@ pub(super) fn directory_sync_unloaded(s: &mut App, query: Option<&str>, tx: &mut
 
 pub(super) fn directory_close_unloaded(s: &mut App) {
     cancel_directory(s);
-    if s.kernel.slots.try_untracked(&SUGGEST).is_none_or(|sg| sg.state.context().is_none()) {
+    if s.kernel.slots.try_untracked(&SUGGEST).is_none_or(|sg| sg.state.context().is_none() && sg.state.path().is_none()) {
         cancel_context(s);
     }
 }
