@@ -3,6 +3,7 @@
 // a menu to rename it or reset its name. Names and the disabled flag live in the server's global config
 // (`providers.<id>.models.<id>.name` / `.disabled`), written through PATCH /api/experimental/config.
 // A disabled model drops out of the server's model list, so the config is read too to keep listing it.
+// The header has a non-persisted "Hide disabled models" switch; it starts ON and the choice is not stored.
 
 const plugin = require("@opencode/plugin");
 const model = require("./model.js");
@@ -31,6 +32,7 @@ module.exports = plugin.defineWindow((ctx) => {
         servers: {},
         menu: { kind: "closed" },
         version: 0,
+        hideDisabled: true,
     };
     const seq = {};
 
@@ -208,6 +210,11 @@ module.exports = plugin.defineWindow((ctx) => {
         write(server, edits, "error.toggle");
     }
 
+    function setHideDisabled(value) {
+        st.hideDisabled = value === true;
+        redraw();
+    }
+
     // --- Model menu ------------------------------------------------------------------------------
 
     function openMenu(target, anchorKey) {
@@ -289,6 +296,7 @@ module.exports = plugin.defineWindow((ctx) => {
         refresh,
         setEnabled,
         setProviderEnabled,
+        setHideDisabled,
         openMenu,
         startRename,
         resetName,
