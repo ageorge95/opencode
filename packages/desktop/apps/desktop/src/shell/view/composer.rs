@@ -596,6 +596,9 @@ impl ComposerHost for App {
     fn composer_held_height(&self) -> Option<f32> {
         self.kernel.slots.get(&crate::suggestions::SUGGEST).state.held_height()
     }
+    fn composer_expanded_height(&self) -> Option<f32> {
+        crate::expand::height(self)
+    }
     fn composer_on_change(&mut self, tx: &mut Tx) {
         // A commit can arrive before the sequence's focus poll ever sees the preedit.
         if tx.input_cause() == Some(rune::InputCause::ImeCommit) {

@@ -474,7 +474,7 @@ impl App {
             *self.zoom = clamp_zoom(z);
         }
         *self.layout = layout_state::Shell::at_rest(self.settings.effective_tab_layout());
-        crate::pickers::saved::restore(self);
+        crate::pickers::saved::restore(self); crate::expand::restore(self);
         let boot_previews_deferred = !is_settings && deferred && !local_disabled;
         if !is_settings {
             telemetry::startup("launch.restore_ui", || self.restore_ui(&doc, &server.base));

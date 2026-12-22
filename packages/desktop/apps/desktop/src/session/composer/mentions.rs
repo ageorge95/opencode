@@ -635,9 +635,7 @@ impl App {
     }
 
     /// Replaces the `#query` before the caret with the picked row's path as plain text.
-    pub fn pick_path(&mut self, key: &str) {
-        if let Some(m) = split::ready_module(self) { (m.pick_path)(self, key); }
-    }
+    pub fn pick_path(&mut self, key: &str) { if let Some(m) = split::ready_module(self) { (m.pick_path)(self, key); } }
 
     /// The open list's searches follow its query, and the directory's catalog is read once it opens.
     pub(crate) fn sync_mention_search(&mut self, tx: &mut Tx) {

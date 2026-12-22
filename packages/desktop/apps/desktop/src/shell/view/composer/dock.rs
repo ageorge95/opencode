@@ -233,8 +233,9 @@ pub(in crate::shell::view) fn composer_chrome_stamp_hash(s: &App) -> u64 {
     let e = rune::Tracked::untracked(&s.composer);
     let (composing, focused) = (e.is_composing(), e.focused);
     let (has_pills, has_newline) = (e.pills().next().is_some(), e.text.contains('\n'));
+    let size = crate::expand::size(s);
     let mut h = DefaultHasher::new();
-    (id, composing, focused, has_pills, has_newline).hash(&mut h);
+    (id, composing, focused, has_pills, has_newline, size).hash(&mut h);
     h.finish()
 }
 
