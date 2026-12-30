@@ -5114,6 +5114,12 @@ declare module "opencode:plugin" {
           experimental?: {
             mcp_apps?: boolean | null
           }
+          providers?: Record<string, {
+            models: Record<string, {
+              name?: string | null
+              disabled?: boolean | null
+            }>
+          }>
         }) => Promise<void>
       }
       file: {
