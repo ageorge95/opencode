@@ -152,7 +152,7 @@ fn composer_box_shell(p: &Pal, spec: ComposerBoxSpec<'_>) -> El {
 }
 
 #[inline(never)]
-fn prompt_viewport_face(fade: bool, held: bool) -> El {
+fn prompt_viewport_face(fade: bool, held: bool, expanded: Option<f32>) -> El {
     // Skip GPU clip-fade mask layers on 1-line non-overflowing prompts
     // where no text reaches the top 16 pt or bottom 8 pt padding.
     let vp = col()
@@ -165,10 +165,12 @@ fn prompt_viewport_face(fade: bool, held: bool) -> El {
     } else {
         vp
     };
-    if held {
-        vp.grow(1.0)
-    } else {
-        vp.max_h(COMPOSER_MAX_H)
+    match (held, expanded) {
+        (true, _) => vp.grow(1.0),
+        // The expanded area keeps its height whatever the draft holds; a press anywhere in it
+        // focuses the prompt through the composer box.
+        (false, Some(h)) => vp.h(h),
+        (false, None) => vp.max_h(COMPOSER_MAX_H),
     }
 }
 
@@ -664,7 +666,7 @@ pub fn embedded<S: ComposerHost>(s: &S, p: &Pal, scope: &str, input: Embedded<'_
     let pad = prompt_pad_frame(p, prompt, multiline, None, edit.text.is_empty());
     let scrolled = crate::scroller::scroller(format!("editor-scroll-{scope}"))
         .bar(crate::scroller::Bar::Styled(crate::scroller::native_bar(p)))
-        .build::<S>(p, prompt_viewport_face(multiline, false), pad);
+        .build::<S>(p, prompt_viewport_face(multiline, false, None), pad);
     let face_tr = s.composer_face_transition();
     let editor = editor_frame(face_tr, false, None, false, min_editor_h, scrolled);
     let ready = !edit.text.trim().is_empty();

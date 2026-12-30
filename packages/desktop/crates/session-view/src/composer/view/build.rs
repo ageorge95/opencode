@@ -22,6 +22,7 @@ pub(super) trait ComposerOps: 'static {
     fn composer_edit(&self) -> &TextEdit;
     fn composer_shell_mode(&self) -> bool;
     fn composer_held_height(&self) -> Option<f32>;
+    fn composer_expanded_height(&self) -> Option<f32>;
     fn composer_ghost_text(&self) -> Option<(&str, &str)>;
     fn composer_placeholder(&self) -> String;
     fn assistive(&self) -> bool;
@@ -60,6 +61,7 @@ impl<S: ComposerHost> ComposerOps for S {
     fn composer_edit(&self) -> &TextEdit { <S as ComposerHost>::composer_edit(self) }
     fn composer_shell_mode(&self) -> bool { <S as ComposerHost>::composer_shell_mode(self) }
     fn composer_held_height(&self) -> Option<f32> { <S as ComposerHost>::composer_held_height(self) }
+    fn composer_expanded_height(&self) -> Option<f32> { <S as ComposerHost>::composer_expanded_height(self) }
     fn composer_ghost_text(&self) -> Option<(&str, &str)> { <S as ComposerHost>::composer_ghost_text(self) }
     fn composer_placeholder(&self) -> String { <S as ComposerHost>::composer_placeholder(self) }
     fn assistive(&self) -> bool { <S as TimelineHost>::assistive(self) }
@@ -228,6 +230,7 @@ pub(super) fn composer_build_inner(
         .flatten();
     let flight_dest = s.composer_flight_destination();
     let held = s.composer_held_height();
+    let expanded = held.is_none().then(|| s.composer_expanded_height()).flatten();
     let box_el = composer_box_shell(
         p,
         ComposerBoxSpec {
@@ -251,7 +254,7 @@ pub(super) fn composer_build_inner(
             }
             let fade = held.is_some() || multiline;
             let pad = make_pad(p, scope);
-            let scrolled = s.build_editor_scroll(p, prompt_viewport_face(fade, held.is_some()), pad);
+            let scrolled = s.build_editor_scroll(p, prompt_viewport_face(fade, held.is_some(), expanded), pad);
             let face_tr = s.composer_face_transition();
             let editor = editor_frame(
                 face_tr,
