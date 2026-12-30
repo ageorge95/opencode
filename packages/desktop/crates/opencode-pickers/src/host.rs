@@ -121,11 +121,11 @@ fn picker_current_ops(s: &dyn ops::HostOps, kind: Kind) -> String {
 }
 
 /// Whether a model item is currently shown inside the narrow/mobile model picker drawer.
-/// Drawer mode keeps favorites and recent models inside their provider/`FREE` groups rather than
-/// emitting Favorites/Recent sections, so this guards against those sections and hides models
-/// under collapsed providers while not searching.
+/// Drawer mode keeps favorite models inside their provider/`FREE` groups rather than emitting a
+/// Favorites section, so this guards against that section and hides models under collapsed
+/// providers while not searching.
 pub(super) fn drawer_item_visible(pk: &Pickers, item: &Item) -> bool {
-    if item.group == crate::FAVORITES || item.group == crate::RECENT {
+    if item.group == crate::FAVORITES {
         return false;
     }
     !pk.search.text.trim().is_empty() || !pk.collapsed_providers.contains(&item.group)

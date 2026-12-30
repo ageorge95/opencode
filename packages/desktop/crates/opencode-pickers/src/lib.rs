@@ -115,12 +115,11 @@ pub fn same_model(a: &ModelRef, b: &ModelRef) -> bool {
 pub struct Item {
     pub key: String,
     pub label: String,
-    /// The group's identity, which keeps its rows under one header: a provider's id, or
-    /// Favorites and Recent.
+    /// The group's identity, which keeps its rows under one header: a provider's id, or Favorites.
     pub group: String,
     /// What the header says where that differs from the identity: a provider's name.
     pub heading: String,
-    /// Faint after the label: a model's provider in Favorites and Recent.
+    /// Faint after the label: a model's provider in Favorites.
     pub note: String,
     pub free: bool,
     pub latest: bool,
@@ -135,7 +134,6 @@ impl Item {
 }
 
 pub const FAVORITES: &str = "Favorites";
-pub const RECENT: &str = "Recent";
 pub const FREE: &str = "Free";
 
 /// Server-scoped picker catalog (models, providers, integrations, limits, pricing, config, and
