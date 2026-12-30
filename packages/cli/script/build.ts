@@ -249,6 +249,10 @@ export default { path: file, sha256: ${JSON.stringify(ripgrep.sha256)} }`
       // FFF_LIBC selects the fff native lib variant: "musl" or "gnu".
       FFF_LIBC: item.os === "linux" ? `'${item.abi ?? "gnu"}'` : "undefined",
       ...(item.os === "linux" ? { "process.env.OPENTUI_LIBC": JSON.stringify(item.abi ?? "glibc") } : {}),
+      // A build made with OPENCODE_DISABLE_AUTOUPDATE set never updates itself, whatever the runtime env says.
+      ...(process.env.OPENCODE_DISABLE_AUTOUPDATE
+        ? { "process.env.OPENCODE_DISABLE_AUTOUPDATE": JSON.stringify(process.env.OPENCODE_DISABLE_AUTOUPDATE) }
+        : {}),
     },
   })
 
