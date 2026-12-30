@@ -25,7 +25,7 @@ use crate::palette::kit;
 use crate::send::{PromptOrigin, SubmitMode};
 use crate::slash::{CommandRead, SlashHost, parse_slash};
 use crate::submit::ComposerStamp;
-use crate::suggestions::{SUGGEST, mention_trigger};
+use crate::suggestions::{SUGGEST, hash_trigger, mention_trigger};
 use crate::surfaces::split::{ActionOrigin, reload_browser_page, skeleton_bar, toast_load_failure};
 use crate::{App, Route, Source, widgets};
 
@@ -41,6 +41,7 @@ pub(super) enum PopoverSlot {
 pub(super) enum InputTrigger {
     Slash,
     Context,
+    Path,
     Directory,
 }
 
@@ -105,7 +106,7 @@ impl PendingSuggest {
         match self {
             Self::Input { trigger: InputTrigger::Slash, .. } | Self::OpenCommands { .. } => Some(PopoverSlot::Slash),
             Self::HistoryKey { popover: true, .. } => Some(PopoverSlot::History),
-            Self::Input { trigger: InputTrigger::Context | InputTrigger::Directory, .. }
+            Self::Input { trigger: InputTrigger::Context | InputTrigger::Path | InputTrigger::Directory, .. }
             | Self::OpenContext { .. }
             | Self::HistoryKey { popover: false, .. } => None,
         }
@@ -344,6 +345,11 @@ pub(super) fn detect_input_trigger(s: &App, tracked: bool) -> Option<InputTrigge
             .is_some_and(|(at, _)| !composer.pills().any(|(r, _)| r.start <= at && at < r.end))
     {
         return Some(InputTrigger::Context);
+    }
+    if hash_trigger(before)
+        .is_some_and(|(at, _)| !composer.pills().any(|(r, _)| r.start <= at && at < r.end))
+    {
+        return Some(InputTrigger::Path);
     }
     let rest = text.strip_prefix('/')?;
     match rest.find(char::is_whitespace) {

@@ -173,6 +173,7 @@ pub fn sync_search(host: &mut dyn MentionsHost, tx: &mut Tx) {
     };
     let now = tx.clock();
     let live = host.is_live();
+    let paths = host.mention_paths_only();
     let server_key = host.server_key();
     let directory = host.active_directory();
     let (same_scope, just_opened, root) = {
@@ -180,7 +181,8 @@ pub fn sync_search(host: &mut dyn MentionsHost, tx: &mut Tx) {
         let same_scope = m.search_server.as_ref().is_some_and(|s| host.same_peer_key(s, &server_key))
             && m.search_directory.as_deref() == Some(directory.as_str());
         let just_opened = matches!(m.search, search::Search::Closed) || !same_scope;
-        let root = if live {
+        // A `#` path lists the workspace's files: `@alias/` reaches into a reference, `#` doesn't.
+        let root = if live && !paths {
             let refs = m.references_for_matching(&server_key, &directory, |a, b| host.same_peer_key(a, b));
             crate::nested_reference(&query, refs).map_or(
                 search::FileRoot::Workspace,
@@ -201,7 +203,7 @@ pub fn sync_search(host: &mut dyn MentionsHost, tx: &mut Tx) {
         search::step(
             &mut m.seq,
             &mut m.search,
-            search::Event::Changed { query: &query, root, files: live, sessions: live, literal: false, now },
+            search::Event::Changed { query: &query, root, files: live, sessions: live && !paths, literal: false, now },
         )
     };
     run_search(host, &mut effects.into_iter(), tx);
@@ -415,6 +417,7 @@ pub fn poll(host: &mut dyn MentionsHost, tx: &mut Tx) -> bool {
         return false;
     }
     let now = tx.clock();
+    let paths = host.mention_paths_only();
     // What arrived is taken without writing, and the mentions are written only when something did
     // or the search came due.
     let (catalog, files, sessions, due, indexed) = {
@@ -552,6 +555,7 @@ pub fn poll(host: &mut dyn MentionsHost, tx: &mut Tx) -> bool {
                     entry.references = r;
                     entry.references_directory = Some(dir.clone());
                     if catalog_matches_search
+                        && !paths
                         && let search::Search::Active { query, .. } = &m.search
                     {
                         let root = crate::nested_reference(query, &entry.references).map_or(

@@ -115,6 +115,8 @@ struct ItemsKey {
     recent: Rc<[String]>,
     /// Current prompt attachments `(id, label, detail)` for `@` attachment mentions (`opencode#68157`).
     attachments: Rc<[(String, String, String)]>,
+    /// The `#` path list's rows: files and folders only.
+    paths: bool,
 }
 
 /// `sortGroupsBy`'s order (`interaction.ts:354`, `opencode#68157`).
@@ -180,6 +182,7 @@ fn sessions_key_eq(a: &SessionsKey, b: &SessionsKey, same_peer: impl Fn(&ServerK
 
 fn items_key_eq(a: &ItemsKey, b: &ItemsKey, same_peer: impl Fn(&ServerKey, &ServerKey) -> bool) -> bool {
     a.query == b.query
+        && a.paths == b.paths
         && sessions_key_eq(&a.sessions, &b.sessions, same_peer)
         && a.files == b.files
         && a.catalog == b.catalog
@@ -267,6 +270,7 @@ pub fn shown_mention(host: &dyn MentionsHost, key: &str) -> Option<Item> {
 /// `side_tab_keys()` or `mention_attachments()` whenever `context_stamp()` and upstream keys match.
 pub fn mention_items_shared(host: &dyn MentionsHost) -> Rc<[Item]> {
     let Some(query) = host.mention_query() else { return Rc::<[Item]>::from([]) };
+    let paths = host.mention_paths_only();
     let m = host.mentions();
     let stamp = host.sessions_stamp();
     let server = host.server_key();
@@ -307,6 +311,7 @@ pub fn mention_items_shared(host: &dyn MentionsHost) -> Rc<[Item]> {
         if let Some((k, items)) = &cache.items
             && cache_stamped(k)
             && k.query == query
+            && k.paths == paths
             && k.context_stamp.0 == context_stamp.0
             && k.context_stamp.1 == context_stamp.1
             // With no attachments, `context_stamp.2` (composer caret/selection/focus) cannot change
@@ -320,6 +325,7 @@ pub fn mention_items_shared(host: &dyn MentionsHost) -> Rc<[Item]> {
         {
             let cached = Rc::clone(items);
             drop(cache);
+            if paths { return cached; }
             return with_plugin_items(host, query, cached);
         }
         let reused_recent = if let Some((k, _)) = &cache.items
@@ -369,6 +375,7 @@ pub fn mention_items_shared(host: &dyn MentionsHost) -> Rc<[Item]> {
         context_stamp,
         recent,
         attachments,
+        paths,
     };
     let builtin = {
         let mut cache_ref = m.cache.borrow_mut();
@@ -396,9 +403,9 @@ pub fn mention_items_shared(host: &dyn MentionsHost) -> Rc<[Item]> {
                 &key.sessions.directory,
                 &key.query,
             );
-            // Restrict fuzzy multi-word matches to sessions and attachments; fuzzy matches elsewhere would keep
-            // the popover over prose (`interaction.ts:319-324`, `opencode#68157`).
-            let mut items = if key.query.chars().any(char::is_whitespace) {
+            let mut items = if key.paths {
+                path_items(host, &key)
+            } else if key.query.chars().any(char::is_whitespace) {
                 let mut space_attachments: Vec<Item> = key
                     .attachments
                     .iter()
@@ -418,7 +425,7 @@ pub fn mention_items_shared(host: &dyn MentionsHost) -> Rc<[Item]> {
             } else {
                 context_items(host, &key, sessions, &mut cache.prepared)
             };
-            if catalog_stamp.is_some() && crate::nested_reference(&key.query, refs).is_none() {
+            if !key.paths && catalog_stamp.is_some() && crate::nested_reference(&key.query, refs).is_none() {
                 catalog::append(host, &key.query, &mut items);
             }
             let builtin: Rc<[Item]> = Rc::from(items);
@@ -426,7 +433,56 @@ pub fn mention_items_shared(host: &dyn MentionsHost) -> Rc<[Item]> {
             builtin
         }
     };
+    if paths { return builtin; }
     with_plugin_items(host, query, builtin)
+}
+
+/// The `#` list's rows: files open in side tabs filtered by query, then server file search results, deduped against recent.
+fn path_items(host: &dyn MentionsHost, key: &ItemsKey) -> Vec<Item> {
+    let file = |path: &str, recent: bool| Item {
+        key: ["file:", path].concat(),
+        kind: Kind::File,
+        label: path.to_owned(),
+        description: String::new(),
+        content: path.to_owned(),
+        recent,
+    };
+    let needle = lower_query(&key.query);
+    let mut items: Vec<Item> = if needle.is_empty() {
+        key.recent.iter().map(|p| file(p, true)).collect()
+    } else {
+        let targets: Vec<[Target; 1]> = key.recent.iter().map(|p| [Target::new(p)]).collect();
+        let objects: Vec<&[Target]> = targets.iter().map(|t| &t[..]).collect();
+        fuzzysort::go(&needle, &objects).into_iter().map(|i| file(&key.recent[i], true)).collect()
+    };
+    let live = host.is_live();
+    let m = host.mentions();
+    let server = &key.sessions.server;
+    let directory = &key.sessions.directory;
+    let live_paths: &[String] = if live
+        && search_matches_scope(host, server, directory)
+        && matches!(m.search.files_root(), Some(search::FileRoot::Workspace))
+    {
+        m.search.files()
+    } else {
+        &[]
+    };
+    let fixture_paths: Vec<String> = if !live
+        && !key.query.trim().is_empty()
+        && !key.query.chars().any(char::is_whitespace)
+    {
+        m.local_paths(&key.query, FILE_LIMIT)
+    } else {
+        Vec::new()
+    };
+    let searched: &[String] = if live { live_paths } else { &fixture_paths };
+    for raw in searched {
+        let shown = raw.strip_prefix("./").or_else(|| raw.strip_prefix(".\\")).unwrap_or(raw.as_str());
+        if !key.recent.iter().any(|r| r.as_str() == shown) {
+            items.push(file(shown, false));
+        }
+    }
+    items
 }
 
 fn with_plugin_items(host: &dyn MentionsHost, query: &str, builtin: Rc<[Item]>) -> Rc<[Item]> {
