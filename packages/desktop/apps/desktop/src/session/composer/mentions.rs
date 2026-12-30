@@ -559,17 +559,13 @@ impl MentionsHost for App {
     }
 
     fn mention_query(&self) -> Option<&str> {
-        let state = &self.kernel.slots.get(&crate::suggestions::SUGGEST).state;
-        state.context().or_else(|| state.path()).map(|l| l.query.as_str())
+        self.kernel.slots.get(&crate::suggestions::SUGGEST).state.context().or_else(|| self.kernel.slots.get(&crate::suggestions::SUGGEST).state.path()).map(|l| l.query.as_str())
     }
 
-    fn mention_paths_only(&self) -> bool {
-        self.kernel.slots.get(&crate::suggestions::SUGGEST).state.path().is_some()
-    }
+    fn mention_paths_only(&self) -> bool { self.kernel.slots.get(&crate::suggestions::SUGGEST).state.path().is_some() }
 
     fn mention_active(&self) -> Option<&str> {
-        let state = &self.kernel.slots.get(&crate::suggestions::SUGGEST).state;
-        state.context().or_else(|| state.path()).and_then(|l| l.active.id())
+        self.kernel.slots.get(&crate::suggestions::SUGGEST).state.context().or_else(|| self.kernel.slots.get(&crate::suggestions::SUGGEST).state.path()).and_then(|l| l.active.id())
     }
 
     fn refresh_suggestions(&mut self, tx: &mut Tx) { App::refresh_suggestions(self, tx); }
@@ -639,11 +635,6 @@ impl App {
     /// Replaces the `@query` before the caret with the picked row's pill.
     pub fn pick_mention(&mut self, key: &str) {
         if let Some(m) = split::ready_module(self) { (m.pick)(self, key); }
-    }
-
-    /// Replaces the `#query` before the caret with the picked row's path as plain text.
-    pub fn pick_path(&mut self, key: &str) {
-        if let Some(m) = split::ready_module(self) { (m.pick_path)(self, key); }
     }
 
     /// The open list's searches follow its query, and the directory's catalog is read once it opens.

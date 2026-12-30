@@ -172,6 +172,13 @@ pub(super) fn ready_module(s: &App) -> Option<MentionsModule> {
 #[inline]
 pub(super) fn ready_module(_s: &App) -> Option<MentionsModule> { Some(eager_module()) }
 
+impl App {
+    /// Replaces the `#query` before the caret with the picked row's path as plain text.
+    pub fn pick_path(&mut self, key: &str) {
+        if let Some(m) = ready_module(self) { (m.pick_path)(self, key); }
+    }
+}
+
 /// Wires the window waker (and, on split `wasm32`, a `jobs.poll`-backed `App::deliverer` wake so
 /// chunk completion and deadlines run even when `mentions.poll` is gated by `SKIP_MENTIONS_IDLE`,
 /// `SKIP_TIMELINE_QUIET`, or `SKIP_DRAG`).
