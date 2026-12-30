@@ -1,0 +1,32 @@
+#:schema ../plugin.schema.json
+id = "ag95-projects-overview"
+name = "ag95-projects-overview"
+version = "1.2.1"
+contract = "1.23"
+description = "A Home-style overview: every server's projects (with missing ones), and the chosen project's sessions by date"
+entry = "init.js"
+capabilities = ["server-write"]
+
+[[stores]]
+name = "width"
+scope = "global"
+
+[[stores]]
+name = "selection"
+scope = "global"
+
+[[stores]]
+name = "collapsed"
+scope = "global"
+
+[[stores]]
+name = "missingOpen"
+scope = "global"
+
+[[stores]]
+name = "hidden"
+scope = "global"
+
+[[stores]]
+name = "hiddenOpen"
+scope = "global"
